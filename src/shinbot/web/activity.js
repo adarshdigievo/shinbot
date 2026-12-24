@@ -4,6 +4,7 @@ const verbs = {
   browser:{goto:'Opening a webpage',observe:'Reading the webpage',click:'Clicking on the page',fill:'Filling a field',press:'Using the keyboard',back:'Going back',close:'Closing the browser',tabs:'Checking browser tabs',screenshot:'Sharing a browser screenshot'},
   notes:{search:'Searching notes',save:'Saving a note',delete:'Deleting a note'},
   memory:{search:'Checking saved preferences',remember:'Saving a preference',forget:'Removing a saved preference'},
+  interface:{read:'Looking at the design',theme:'Changing the theme',layout:'Rearranging the app',css:'Restyling the app',save_page:'Building a page',read_page:'Reading a page',edit_page:'Changing a page',remove_page:'Removing a page',get_data:'Reading page data',set_data:'Updating page data',history:'Checking past changes',undo:'Undoing a change',redo:'Redoing a change',restore:'Going back to an earlier design',reset:'Restoring the original design'},
   plugins:{search:'Finding a plugin',read_skill:'Reading a skill',stage:'Preparing a plugin',install:'Installing a plugin',activate:'Activating a plugin',learn:'Preparing a reusable skill'},
 };
 export function actionDescription(action) {
@@ -16,11 +17,13 @@ export function actionDescription(action) {
   let detail = '';
   if (action.tool === 'browser' && args.url) {try {const url=new URL(args.url);detail=url.hostname+url.pathname;} catch {}}
   else if (['list_files','read_file','write_file','attach_file'].includes(action.tool)) detail=String(args.path || '');
+  else if (tool === 'interface') detail=String(args.page?.title || args.theme?.preset || '');
   else if (action.tool === 'run_command') detail=String(args.command || '').split('\n')[0];
   const state = {pending:'Needs approval',approved:'Ready',executing:'Running',retrying:'Waiting to retry',completed:'Completed',failed:'Failed',denied:'Declined',uncertain:'Needs review',cancelled:'Cancelled'}[action.status] || action.status;
   return {label, detail:detail.slice(0,180), state, active:inFlight.has(action.status)};
 }
-export function currentActivity(task) {
+// `ahead` is the chat its bot is working on now. A bot does one chat at a time, because its chats share files and a browser.
+export function currentActivity(task, ahead) {
   if (!['running','queued','waiting'].includes(task?.status)) return null;
   if (task.wait_reason) return {label:task.wait_reason,icon:'clock',waiting:true};
   const action = [...(task.actions || [])].reverse().find(action => inFlight.has(action.status));
@@ -30,7 +33,7 @@ export function currentActivity(task) {
   }
   if (task.progress?.compacting) return {label:'Summarizing earlier messages',icon:'loader-circle'};
   if (task.status==='waiting') return {label:'Waiting for your approval',icon:'clock',waiting:true};
-  if (task.status==='queued') return {label:'Waiting to start',icon:'clock',waiting:true};
+  if (task.status==='queued') return {label:ahead?`${ahead.bot} is finishing another chat first`:'Waiting to start',...(ahead?{detail:ahead.title}:{}),icon:'clock',waiting:true};
   const tool = task.progress?.tools?.find(tool => tool.status === 'running');
   if (tool) return {...actionDescription({tool:tool.name}),icon:'loader-circle'};
   if (task.progress?.phase==='retrying') return {label:'Waiting for the model connection',icon:'clock',waiting:true};

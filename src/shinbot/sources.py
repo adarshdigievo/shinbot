@@ -100,7 +100,7 @@ def github_source(value):
 
 def detect_license(data):
     text = normalize_license(data.decode("utf-8"))
-    fingerprints = json.loads((Path(__file__).parent / "bundled/license-hashes.json").read_text())[
+    fingerprints = json.loads((Path(__file__).parent / "bundled/license-hashes.json").read_text("utf-8"))[
         "normalized_sha256"
     ]
     digest = hashlib.sha256(text.encode()).hexdigest()

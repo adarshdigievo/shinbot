@@ -3,7 +3,6 @@
 import asyncio
 import contextlib
 import copy
-import fcntl
 import functools
 import hashlib
 import json
@@ -19,7 +18,7 @@ from pathlib import Path
 import typer
 from packaging.version import Version
 
-from . import __version__
+from . import __version__, compat
 from .volume_admin import ENTRY_LIMIT, VOLUMES, validate_archive
 
 SERVICES = CORE = ("control", "runtime", "computer", "browser")
@@ -39,7 +38,7 @@ def locked():
     with (cli.home() / "maintenance.lock").open("a") as lock:
         os.chmod(lock.name, 0o600)
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            compat.lock(lock, blocking=False)
         except BlockingIOError:
             raise typer.BadParameter(
                 "Another installation command is running. Let it finish first."
@@ -54,7 +53,7 @@ def locked():
 
 def child_lock():
     # A Docker command may outlive a killed launcher. Keep its mutation serialized.
-    return {"pass_fds": (_ACTIVE_LOCK,)} if _ACTIVE_LOCK is not None else {}
+    return {"pass_fds": (_ACTIVE_LOCK,)} if _ACTIVE_LOCK is not None and not compat.WINDOWS else {}
 
 
 def guarded(function):
@@ -69,7 +68,7 @@ def guarded(function):
 
 def check_pending():
     state = launcher().home() / "recovery.json"
-    if state.exists() and json.loads(state.read_text()).get("pending"):
+    if state.exists() and json.loads(state.read_text("utf-8")).get("pending"):
         raise typer.BadParameter("An update or rollback was interrupted. Run shinbot rollback to recover.")
 
 
@@ -127,7 +126,7 @@ def remember_release():
     release = live_release()
     previous = cli.home() / "release.json"
     if (cli.home() / "rollback-compose.json").exists() and previous.exists():
-        release["version"] = json.loads(previous.read_text())["version"]
+        release["version"] = json.loads(previous.read_text("utf-8"))["version"]
     write_json(previous, release)
     return release
 
@@ -144,7 +143,7 @@ def archive_backup(destination, release=None):
     if destination.exists():
         raise typer.BadParameter("Choose a new backup filename.")
     destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    release = release or json.loads((cli.home() / "release.json").read_text())
+    release = release or json.loads((cli.home() / "release.json").read_text("utf-8"))
     with tempfile.TemporaryDirectory(prefix=".shinbot-backup-", dir=destination.parent) as tmp:
         root = Path(tmp)
         cli.volume_operation(
@@ -165,7 +164,7 @@ def archive_backup(destination, release=None):
             for name in ("manifest.json", "deploy.env", "release.json", "volumes.tar.gz"):
                 archive.add(root / name, arcname=name)
         target.chmod(0o600)
-        with target.open("rb") as stream:
+        with target.open("r+b") as stream:  # Windows only flushes a writable handle.
             os.fsync(stream.fileno())
         target.replace(destination)
     return destination
@@ -177,7 +176,7 @@ def prune_restore_points(keep=5):
     cli = launcher()
     try:
         state = cli.home() / "recovery.json"
-        needed = Path(json.loads(state.read_text()).get("backup", "")).name if state.exists() else ""
+        needed = Path(json.loads(state.read_text("utf-8")).get("backup", "")).name if state.exists() else ""
         points = sorted(
             (
                 path
@@ -192,7 +191,15 @@ def prune_restore_points(keep=5):
                 path.unlink()
         prefix = f"shinbot-rollback/{cli.deployment().get('SHINBOT_PROJECT', 'shinbot')}-"
         listed = subprocess.run(
-            [*cli.docker(), "image", "ls", "--format", "{{.Repository}}:{{.Tag}}", "--filter", f"reference={prefix}*"],
+            [
+                *cli.docker(),
+                "image",
+                "ls",
+                "--format",
+                "{{.Repository}}:{{.Tag}}",
+                "--filter",
+                f"reference={prefix}*",
+            ],
             capture_output=True,
             text=True,
         )
@@ -231,7 +238,7 @@ def unpack(source, limit=ENTRY_LIMIT):
                 with archive.extractfile(member) as src, (root / member.name).open("wb") as dest:
                     shutil.copyfileobj(src, dest)
                 (root / member.name).chmod(0o600)
-        manifest = json.loads((root / "manifest.json").read_text())
+        manifest = json.loads((root / "manifest.json").read_text("utf-8"))
         if manifest.get("format") != 2 or set(manifest.get("files", {})) != allowed - {"manifest.json"}:
             raise ValueError("Unsupported backup format.")
         for name, expected in manifest["files"].items():
@@ -280,7 +287,7 @@ def restore(source, trusted=False):
             if root:
                 saved = dict(
                     line.split("=", 1)
-                    for line in (root / "deploy.env").read_text().splitlines()
+                    for line in (root / "deploy.env").read_text("utf-8").splitlines()
                     if "=" in line and not line.startswith("#")
                 )
                 # Keep this host's connection, ports and service identities. Restore connector settings.
@@ -342,7 +349,7 @@ def recovery_state():
     path = launcher().home() / "recovery.json"
     if not path.is_file():
         raise typer.BadParameter("No update checkpoint exists. Use shinbot restore with a saved backup.")
-    return json.loads(path.read_text())
+    return json.loads(path.read_text("utf-8"))
 
 
 def rollback_saved(state, timeout):
@@ -356,7 +363,7 @@ def rollback_saved(state, timeout):
             subprocess.run([*cli.docker(), "image", "inspect", image], check=True, capture_output=True)
         stop_writers()
         compose_document(cli.home() / "rollback-compose.json", config)
-        cli.write_private(cli.home() / "deploy.env", (root / "deploy.env").read_text())
+        cli.write_private(cli.home() / "deploy.env", (root / "deploy.env").read_text("utf-8"))
         cli.volume_operation("restore", volumes, trusted=True)
         (cli.home() / "client.json").unlink(missing_ok=True)
         if state["running"]:
@@ -378,7 +385,7 @@ def update(build=False, timeout=120):
             raise typer.BadParameter(
                 "Run shinbot start once before upgrading the launcher to record the running release."
             )
-        release = json.loads(recorded.read_text())
+        release = json.loads(recorded.read_text("utf-8"))
         running = cli.running_services()
         if not set(CORE) <= set(running):
             raise typer.BadParameter(
@@ -483,7 +490,7 @@ def launcher_upgrade(version):
             raise typer.BadParameter("This launcher is managed by uv. Install uv before updating it.")
         import tomllib
 
-        receipt = tomllib.loads((prefix / "uv-receipt.toml").read_text())
+        receipt = tomllib.loads((prefix / "uv-receipt.toml").read_text("utf-8"))
         entries = receipt.get("tool", {}).get("entrypoints", [])
         path = next((entry.get("install-path") for entry in entries if entry.get("name") == "shinbot"), None)
         if not path:
@@ -545,7 +552,7 @@ def update_latest(timeout=120):
         saved = cli.home() / "release.json"
         if not saved.is_file():
             raise typer.BadParameter("Run shinbot start once to record the running release before updating.")
-        current = json.loads(saved.read_text())["version"]
+        current = json.loads(saved.read_text("utf-8"))["version"]
         result = asyncio.run(discover(current))
         if result["status"] == "current":
             typer.echo(result["message"])
@@ -597,7 +604,7 @@ def rollback(timeout=120):
             stop_writers()
             try:
                 previous = cli.home() / "backups" / f"before-rollback-{time.time_ns()}.tar.gz"
-                archive_backup(previous, json.loads((cli.home() / "release.json").read_text()))
+                archive_backup(previous, json.loads((cli.home() / "release.json").read_text("utf-8")))
                 typer.echo(f"Saved current data: {previous}")
             except BaseException:
                 if running:

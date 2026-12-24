@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import uvicorn
+from journey import launch_browser, refresh_chat
 from playwright.sync_api import expect, sync_playwright
 
 from shinbot.app import create_app
@@ -113,7 +114,7 @@ def main():
         thread.start()
         try:
             with sync_playwright() as playwright:
-                browser = playwright.chromium.launch()
+                browser = launch_browser(playwright)
                 context = browser.new_context(viewport={"width": 1440, "height": 1000})
                 context.add_cookies([{"name": "shinbot_session", "value": session, "url": origin}])
                 page = context.new_page()
@@ -173,7 +174,8 @@ def main():
                 expect(trace).to_have_attribute("open", "")
                 progress.update(text="The website needs one more check.", created=stamp + 6)
                 expect(page.locator('[data-entry="progress"]')).to_be_visible(timeout=15000)
-                ordered(expected[:-1] + ["progress", "status"])
+                # While words arrive, they are the activity.
+                ordered(expected[:-1] + ["progress"])
                 activity("follow-up-check", stamp + 7, "pending")
                 expect(page.locator('[data-entry="action-follow-up-check"]')).to_be_visible(timeout=15000)
                 ordered(expected[:-1] + ["progress", "action-follow-up-check", "status"])
@@ -196,10 +198,13 @@ def main():
                 # Two polls with no live text reproduce the runtime-to-database handoff gap.
                 for _ in range(2):
                     with page.expect_response(lambda response: response.url == f"{origin}/api/tasks/{key}"):
-                        page.wait_for_timeout(1600)
+                        refresh_chat(page)
+                    page.wait_for_timeout(300)
                 expect(page.locator('[data-entry="progress"]')).to_contain_text("The website checks passed.")
                 assert page.evaluate("window.replyDisappearances") == 0
                 refresh["delay_next"] = True
+                # Returning to the window asks for the chat again.
+                refresh_chat(page)
                 deadline = time.monotonic() + 10
                 while not captured.is_set() and time.monotonic() < deadline:
                     page.wait_for_timeout(50)
@@ -210,7 +215,8 @@ def main():
                 )
                 core.db.execute("UPDATE tasks SET status='completed' WHERE id=?", (key,))
                 expect(page.locator(f'[data-entry="answer-{second}"]')).to_be_visible(timeout=15000)
-                final = expected[:-1] + ["action-follow-up-check", f"answer-{second}", "status"]
+                # Settled steps in a row fold into one line.
+                final = expected[:4] + ["steps-website-check", f"answer-{second}", "status"]
                 ordered(final)
                 expect(trace).to_have_attribute("open", "")
                 release.set()

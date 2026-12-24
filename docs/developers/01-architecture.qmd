@@ -32,6 +32,8 @@ Docker Compose starts four core services.
 
 Internal services authenticate requests with separate credentials. Containers do not mount the Docker socket or host home directory. Commands and executable plugins run under an unprivileged identity in the Computer. They have workspace and network access; plugin permission descriptions do not impose a separate network sandbox.
 
+The [desktop app](../user-guide/desktop-app.html) starts the same four services as ordinary processes on localhost, with new credentials at every start. There is no container around Computer in that case, so `execution.py` keeps commands, local MCP servers and code plugins off until the owner turns them on. When they are on, a command that changes something always asks first.
+
 ## From a message to an action
 
 1. The gateway authenticates the user and creates a task with the selected bot profile and pinned plugin versions.
@@ -69,10 +71,15 @@ The gateway caches public GitHub and PyPI release metadata in SQLite. Automatic 
 | `src/shinbot/bots.py`, `notebook.py`, `plugins.py` | Profiles, notes, memories and extension catalogs |
 | `src/shinbot/sources.py`, `learning.py` | Source inspection, portable adapters and evidence-backed skill proposals |
 | `src/shinbot/services/` | Computer and browser services |
+| `src/shinbot/interface.py` | The owner's theme, layout, styles and custom pages, with their history |
+| `src/shinbot/execution.py` | Whether bots may run programs in this installation |
 | `src/shinbot/web/` | Packaged web application and vendored assets |
+| `desktop/` | Electron app: starts the services, updates itself, and its installers |
 | `src/shinbot/cli.py` | Installation, local deployment and CLI |
 | `runtime/src/` | Pi adapter and provider authentication |
 | `deploy/` | Container targets and Compose definitions |
 | `marketplaces/` | Official starter plugin and template catalogs |
+
+Bots change the interface through the `interface` tool. It needs no approval outside Ask mode, because `interface.py` accepts only validated values, keeps what it replaces for undo, and serves custom pages in a sandbox without a session. That sandbox blocks requests, but browsers have no switch for WebRTC and DNS prefetching, so treat a page as able to send out whatever it can read. The owner therefore allows each version of a page to read notes, chats, jobs or bots, through a route that no bot tool reaches. Keep it that way: a new setting needs a bounded value, and nothing a bot writes may appear inside an approval.
 
 Optional plugins add connections, tools, sidebar pages, themes, UI patches and lifecycle hooks. Trusted UI modules load through authenticated, bot-scoped asset routes. Python hooks run as short-lived Computer workers; gateway and Computer receipts retain their results across reconnects. Hook-transformed tool arguments pass through the normal approval checks. Put a service-specific capability in a plugin when possible. Change the core when the behavior needs shared authentication, durable coordination, permissions or a new shared extension point. Keep provider-specific logic in the runtime adapter.

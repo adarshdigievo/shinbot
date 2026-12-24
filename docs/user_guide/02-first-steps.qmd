@@ -15,9 +15,9 @@ Setup suggests your browser’s timezone. Keep it or choose another; change it l
 
 ## Connect a model
 
-Choose **Connect your model** on Home. You can provide an API key, use a supported subscription sign-in, or connect a local or OpenAI-compatible endpoint. [Model connections](03-models.qmd) explains the options.
+Choose **Choose a model** on Home. You can provide an API key, use a supported subscription sign-in, or connect a local or OpenAI-compatible endpoint. [Model connections](03-models.qmd) explains the options.
 
-Once a model is connected, choose **Start chatting**. **Help me get started** sends a request to the selected model to help you choose a first task. That action uses your provider's allowance.
+Once a model is connected, type in the message box on Home. **Help me get started** sends a request to the selected model to help you choose a first task. That action uses your provider's allowance.
 
 ## Try a small task
 
@@ -29,10 +29,10 @@ Or try a browser task:
 
 > Open the project website and find its installation instructions. Tell me what you found before downloading anything.
 
-When ShinBot asks for approval, read the action and its arguments. Use Computer to watch a website, take over a step, and hand control back.
+When ShinBot asks for approval, read what it wants to do. The request appears in the chat and on Home. Use Computer to watch a website, take over a step, and hand control back.
 
 ## Make the workspace comfortable
 
-Open **Settings → Appearance** to choose System, Light or Dark. System is the default and follows the device setting. The choice is saved in this browser and applies immediately. Appearance is also available before sign-in.
+Open **Settings → Appearance** to pick a theme and choose System, Light or Dark. System is the default and follows the device setting. You can also ask any bot to [redesign ShinBot](your-interface.html) in your own words.
 
-Use the sidebar to switch between bots and recent chats. Press **Cmd K** on macOS or **Ctrl K** on Linux to search the workspace. Message drafts stay with their bot or conversation when you switch pages.
+Use the sidebar to switch between bots and recent chats. Computer, Plugins and other tools are under **Tools**. Press **Cmd K** on macOS or **Ctrl K** elsewhere to search chats or jump to a screen. Message drafts stay with their bot or conversation when you switch pages.

@@ -75,10 +75,41 @@ export function conversationTimeline(task) {
   return entries.sort((a, b) => a.at - b.at || a.order - b.order);
 }
 
-export function conversationRows({tasks, bots, filter, selected, escape, avatar, icon}) {
-  return recentConversations(tasks, filter).map(task => {
+const dayStart = now => {const day = new Date(now * 1000);day.setHours(0, 0, 0, 0);return day.getTime() / 1000;};
+
+// Chats that need an answer lead the list, then pinned ones, then the rest by day.
+export function conversationGroups(tasks, {waiting = new Set(), filter = 'all', now = Date.now() / 1000} = {}) {
+  const today = dayStart(now), groups = [
+    {id:'attention', label:'Needs you', tasks:[]}, {id:'pinned', label:'Pinned', tasks:[]}, {id:'today', label:'Today', tasks:[]},
+    {id:'yesterday', label:'Yesterday', tasks:[]}, {id:'week', label:'Last 7 days', tasks:[]}, {id:'older', label:'Older', tasks:[]},
+  ];
+  const [attention, pinned, ...days] = groups, since = [today, today - 86400, today - 6 * 86400, -Infinity];
+  for (const task of recentConversations(tasks, filter)) {
+    if (waiting.has(task.id) || task.status === 'uncertain') attention.tasks.push(task);
+    else if (task.pinned) pinned.tasks.push(task);
+    else days[since.findIndex(start => (task.updated || 0) >= start)].tasks.push(task);
+  }
+  return groups.filter(group => group.tasks.length);
+}
+
+export function conversationRows({tasks, bots, filter, selected, escape, avatar, icon, waiting = new Set(), now}) {
+  return conversationGroups(tasks, {waiting, filter, now}).map(group => `<section class="chat-group" data-group="${group.id}" aria-label="${group.label}"><h2>${group.label}</h2>${group.tasks.map(task => {
     const bot = conversationOwner(task, bots);
-    const status = {running:'Working', queued:'Queued', waiting:'Needs approval', failed:'Failed', uncertain:'Needs review'}[task.status];
-    return `<button data-task="${escape(task.id)}" class="chat-history-item ${task.id === selected ? 'selected' : ''}" data-status="${escape(task.status || '')}" ${task.id === selected ? 'aria-current="true"' : ''} aria-label="${escape(task.title)} · ${escape(bot.name)}${status ? ` · ${escape(status)}` : ''}" title="${escape(task.title)} · ${escape(bot.name)}">${avatar('history-avatar', bot)}<span class="chat-history-copy"><span class="chat-history-title">${escape(task.title)}</span><small><span class="chat-history-bot">${escape(bot.name)}</span>${status ? `<span class="chat-history-status"><span class="status-separator"> · </span>${escape(status)}</span>` : ''}</small></span>${['running','queued'].includes(task.status) ? icon('loader-circle') : ''}</button>`;
-  }).join('') || '<p class="sidebar-empty">No chats for this bot yet. Start a new chat to begin.</p>';
+    const status = waiting.has(task.id) ? 'Needs approval' : {running:'Working', queued:'Queued', waiting:'Waiting', failed:'Failed', uncertain:'Needs review'}[task.status];
+    return `<div class="chat-row ${task.id === selected ? 'selected' : ''}"><button data-task="${escape(task.id)}" class="chat-history-item" data-status="${escape(waiting.has(task.id) ? 'attention' : task.status || '')}" ${task.id === selected ? 'aria-current="true"' : ''} aria-label="${escape(task.title)} · ${escape(bot.name)}${status ? ` · ${escape(status)}` : ''}" title="${escape(task.title)} · ${escape(bot.name)}">${avatar('history-avatar', bot)}<span class="chat-history-title">${escape(task.title)}</span>${status ? `<span class="lamp" aria-hidden="true"></span>` : ''}</button><button type="button" class="chat-more quiet" data-chat-menu="${escape(task.id)}" aria-haspopup="menu" aria-label="Options for ${escape(task.title)}">${icon('ellipsis')}</button></div>`;
+  }).join('')}</section>`).join('') || '<p class="sidebar-empty">No chats with this bot yet.</p>';
+}
+
+const settled = new Set(['completed', 'failed', 'denied', 'cancelled']);
+// Finished steps between two messages read as one line that opens; a single step stands on its own.
+export function groupSteps(entries) {
+  const result = [];
+  for (const entry of entries) {
+    const last = result.at(-1);
+    if (entry.kind !== 'action' || !settled.has(entry.action.status)) {result.push(entry);continue;}
+    if (last?.kind === 'steps') last.actions.push(entry.action);
+    else if (last?.kind === 'action' && settled.has(last.action.status)) result[result.length - 1] = {kind:'steps', key:'steps-' + last.action.id, at:last.at, actions:[last.action, entry.action]};
+    else result.push(entry);
+  }
+  return result;
 }

@@ -5,13 +5,13 @@ execute:
   enabled: false
 ---
 
-ShinBot is a personal assistant that runs on your own server. Use it to research questions, work with files, navigate websites, keep notes and run routines. Give each bot a role, choose its model and decide which browser sign-ins it can share.
+ShinBot is a personal assistant that runs on your own computer or server. Use it to research questions, work with files, navigate websites, keep notes and run routines. Give each bot a role, choose its model and decide which browser sign-ins it can share.
 
 ShinBot supports one owner with multiple bot profiles. Choose a capable model with tool calling.
 
 ## Start here
 
-1. [Install ShinBot](user-guide/installation.html) with Python and Docker.
+1. Install the [desktop app](user-guide/desktop-app.html), or [run ShinBot with Docker](user-guide/installation.html) on a computer or server.
 2. [Create your workspace and connect a model](user-guide/first-steps.html).
 3. [Start a conversation](user-guide/conversations.html) and approve an action when needed.
 
@@ -23,6 +23,7 @@ ShinBot supports one owner with multiple bot profiles. Choose a capable model wi
 | Use websites and keep sign-ins | [Computer](user-guide/browser-and-files.html), with takeover and handback |
 | Create specialist assistants | [Bots and templates](user-guide/bots-and-templates.html), including shared groups |
 | Keep notes and selected personal facts | [Notebook](user-guide/notes-and-memory.html) |
+| Change the design, add pages and cards | [Ask a bot](user-guide/your-interface.html), or use Settings → Appearance |
 | Run one-time or recurring work | [Jobs](user-guide/scheduled-jobs.html), including cron and timezones |
 | Use the terminal | [CLI reference](reference/cli.html), connected to the same gateway |
 

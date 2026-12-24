@@ -10,6 +10,7 @@ from pathlib import Path
 
 import httpx
 import uvicorn
+from journey import launch_browser, open_view
 from playwright.sync_api import expect, sync_playwright
 
 from shinbot import integrations
@@ -114,7 +115,7 @@ def main():
         thread.start()
         try:
             with sync_playwright() as playwright:
-                browser = playwright.chromium.launch()
+                browser = launch_browser(playwright)
                 context = browser.new_context(viewport={"width": 1440, "height": 1000})
                 context.add_cookies([{"name": "shinbot_session", "value": session, "url": origin}])
                 page = context.new_page()
@@ -122,7 +123,7 @@ def main():
                 page.on("pageerror", lambda error: errors.append(str(error)))
 
                 def open_inbox():
-                    page.locator('[data-view="projects"]').click()
+                    open_view(page, "projects")
                     page.get_by_role("tab", name="GitHub inbox", exact=True).click()
 
                 def row(number):

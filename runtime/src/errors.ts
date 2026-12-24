@@ -56,6 +56,7 @@ export function submissionError(reason: unknown, detail: unknown): string {
     case 'stale': return 'This task can no longer continue from its saved state. Start a new conversation.';
     case 'model_error': return 'The model provider could not complete this request. Check the selected model and provider connection in Settings, then try again.';
     case 'faulted': return 'ShinBot could not finish this task. Check service status with shinbot doctor, then start a new conversation.';
+    case 'interrupted': case 'restart_limit': return 'ShinBot kept stopping while working on this task, so it was ended. Check the completed actions, then ask it to continue.';
     default: return 'ShinBot could not finish this task. Check Settings and try again.';
   }
 }

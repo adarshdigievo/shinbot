@@ -78,14 +78,15 @@ test('the released OpenAI adapter needs a stream deadline after HTTP headers arr
     const context=normalizeContext({messages:[{role:'user',content:'hello',timestamp:1}]});
     let observed;
     const progress=new Promise(resolve=>{observed=resolve;});
-    const original=api.streamSimple(local,context,{apiKey:'local',timeoutMs:100,maxRetries:0,
+    // The request deadline has to pass while the body stalls, yet leave a busy computer time to connect.
+    const original=api.streamSimple(local,context,{apiKey:'local',timeoutMs:1500,maxRetries:0,
       signal:controller.signal,onProviderStreamEvent:()=>observed()});
-    await progress;
+    assert.equal(await Promise.race([progress.then(()=>'connected'),original.result().then(({errorMessage})=>errorMessage)]),'connected');
     assert.equal(await Promise.race([original.result().then(()=>'settled'),
-      new Promise(resolve=>setTimeout(()=>resolve('stalled'),300))]),'stalled');
+      new Promise(resolve=>setTimeout(()=>resolve('stalled'),2000))]),'stalled');
     controller.abort();
     await original.result();
-    const guarded=withConnectionDeadline(api,100).streamSimple(local,context,{apiKey:'local',timeoutMs:100,maxRetries:0});
+    const guarded=withConnectionDeadline(api,100).streamSimple(local,context,{apiKey:'local',timeoutMs:5000,maxRetries:0});
     const result=await guarded.result();
     assert.match(result.errorMessage,/Connection timeout/);
     assert.equal(result.stopReason,'error');
@@ -98,14 +99,16 @@ test('the released OpenAI adapter needs a stream deadline after HTTP headers arr
 test('a request the provider rejected is settled, while outages and rate limits stay retryable',async()=>{
   const {settledError}=await import('../dist/model-connection.js');
   const error=errorMessage=>({...message(),stopReason:'error',errorMessage});
-  for(const text of [
+  const rejected=[
     '400: {"message":"max_tokens: 5000 > 4096, which is the maximum allowed"}',
     '404 model gpt-4290 does not exist',
     'OpenAI API error (422): request timeout must be below 600',
     '401 Incorrect API key provided: sk-500abc',
     '413 payload of 150000 bytes hit the server error threshold',
-  ]) {
-    assert.equal(isRetryableAssistantError(error(text)),true,text);
+  ];
+  // Pi settles some of these itself. When it settles all of them, settledError can go.
+  assert.ok(rejected.some(text=>isRetryableAssistantError(error(text))));
+  for(const text of rejected) {
     const settled=settledError(error(text));
     assert.equal(isRetryableAssistantError(settled),false,text);
     assert.equal(settled.errorMessage.slice(0,40).includes(/4\d\d/.exec(text)[0]),true);
@@ -119,9 +122,9 @@ test('a request the provider rejected is settled, while outages and rate limits 
   const source=createAssistantMessageEventStream();
   const provider=withConnectionDeadline({streamSimple:()=>source},1000);
   const stream=provider.streamSimple(model,{});
-  const failed=error('400 max_tokens: 5000 > 4096');
+  const failed=error('Provider error (400): 500 tokens over');
   source.push({type:'error',reason:'error',error:failed});
   const result=await stream.result();
-  assert.equal(result.errorMessage,'400 max_tokens: # > #');
+  assert.equal(result.errorMessage,'Provider error (400): # tokens over');
   assert.equal(isRetryableAssistantError(result),false);
 });

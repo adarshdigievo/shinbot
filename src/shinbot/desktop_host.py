@@ -25,7 +25,7 @@ def endpoints(info):
 
 def saved_endpoints(root):
     path = root / "desktop-endpoints.json"
-    return json.loads(path.read_text()) if path.exists() else {}
+    return json.loads(path.read_text("utf-8")) if path.exists() else {}
 
 
 def offline_copy(root, config, destination, *, restore_computer=False):
@@ -158,7 +158,7 @@ def supervise(root, config):
         subprocess.run([runtime, "start", name], check=True)
     state = subprocess.run([runtime, "inspect", name], capture_output=True, text=True, check=True)
     temporary = root / "desktop-endpoints.next.json"
-    temporary.write_text(json.dumps(endpoints(json.loads(state.stdout)[0])))
+    temporary.write_text(json.dumps(endpoints(json.loads(state.stdout)[0])), "utf-8")
     temporary.replace(root / "desktop-endpoints.json")
     try:
         while not stopping:

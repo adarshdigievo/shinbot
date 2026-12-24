@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 import uvicorn
+from journey import launch_browser, open_view
 from playwright.sync_api import expect, sync_playwright
 
 from shinbot.app import create_app
@@ -134,14 +135,14 @@ def main():
                 time.sleep(0.05)
             assert server.started
             with sync_playwright() as p:
-                browser = p.chromium.launch()
+                browser = launch_browser(p)
                 context = browser.new_context(viewport={"width": 1440, "height": 1000})
                 context.add_cookies([{"name": "shinbot_session", "value": session, "url": origin}])
                 page = context.new_page()
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.goto(origin)
-                page.locator('[data-view="projects"]').click()
+                open_view(page, "projects")
                 expect(page.locator(".project-task")).to_have_count(3)
                 expect(page.locator("#notification-count")).to_have_text("3")
                 page.screenshot(path=str(OUT / "projects-notification-badge.png"))
@@ -166,11 +167,11 @@ def main():
                 assert core.db.one("SELECT status FROM actions WHERE id='approval'")["status"] == "pending"
                 page.screenshot(path=str(OUT / "open-chat-worktree-conversation.png"))
                 # Avatar artwork has a smaller crop in every bot identity size.
-                for selector in (".roster-avatar img", ".header-avatar img"):
+                for selector in (".crew-avatar img", ".header-avatar img"):
                     assert page.locator(selector).first.evaluate(
                         "el => el.clientWidth / el.parentElement.clientWidth < 1.3"
                     )
-                page.locator('[data-view="projects"]').click()
+                open_view(page, "projects")
                 page.locator("#notifications-toggle").click()
                 page.locator('[data-notification="github:' + item["id"] + '"]').click()
                 expect(page.get_by_role("dialog")).to_contain_text(item["title"])
@@ -199,7 +200,7 @@ def main():
                 expect(page.locator("#task-title")).to_have_text(tasks[0]["title"])
                 expect(page.locator("#header-bot-name")).to_have_text("Builder")
                 expect(page.locator("#notification-count")).to_be_hidden()
-                page.locator('[data-view="projects"]').click()
+                open_view(page, "projects")
                 page.evaluate("window.ShinBotTheme.set('dark')")
                 page.locator("#notifications-toggle").click()
                 page.screenshot(path=str(OUT / "notifications-dark.png"))

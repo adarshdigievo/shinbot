@@ -41,6 +41,7 @@ export function pluginHost({api, state, navigate, toast, compose}) {
   }
   function clearPage() { pageGeneration++;document.querySelector('#page')?.removeAttribute('data-plugin');if(pageCleanup){dispose([pageCleanup]);pageCleanup=null;} }
   return {
+    knownIcon: name => knownIcons.has(name),
     pages: () => active().flatMap(p=>p.ui.pages.map(page=>[`plugin/${p.id}/${page.id}`,knownIcons.has(page.icon)?page.icon:'puzzle',page.title])),
     clearPage,
     stop() { generation++;signature='';clearPage();dispose(cleanups);cleanups=[]; },

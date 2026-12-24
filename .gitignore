@@ -19,3 +19,5 @@ dist/
 /great-docs/
 /_site/
 /docs/great-docs/
+/desktop/backend/
+/desktop/.cache/

@@ -371,3 +371,30 @@ async def test_a_queued_follow_up_does_not_resend_the_previous_replys_files(appl
         if json.loads(row["body"]).get("markdown")
     ]
     assert [answer["attachments"] for answer in answers] == [["file"], []]
+
+
+async def test_a_refusal_from_any_service_reaches_the_owner_in_its_own_words(application, monkeypatch):
+    import httpx
+
+    core = application.state.core
+
+    async def remote(*args, **kwargs):
+        return {}
+
+    monkeypatch.setattr(core, "remote", remote)
+    for body, shown in (
+        ({"error": "No model."}, "No model."),
+        ({"detail": "File name is not allowed."}, "File name is not allowed."),
+        ({"detail": [{"loc": ["x"]}]}, "Runtime rejected this request."),
+        ([], "Runtime rejected this request."),
+    ):
+        task = core.tasks.create("Hello")
+
+        async def refuse(row, body=body):
+            request = httpx.Request("POST", "http://computer/uploads")
+            raise httpx.HTTPStatusError("no", request=request, response=httpx.Response(400, json=body, request=request))
+
+        monkeypatch.setattr(core.coordinator, "request", Runtime())
+        monkeypatch.setattr(core.coordinator, "process", refuse)
+        await core.coordinator.tick()
+        assert core.tasks.detail(task["id"])["messages"][0]["error"] == shown

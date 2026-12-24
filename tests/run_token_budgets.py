@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 import httpx
+from journey import launch_browser, open_view
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -195,14 +196,14 @@ with tempfile.TemporaryDirectory(prefix="shinbot-budgets-") as directory:
 
             # Clear the exhausted cap through the actual card UI, preserving its history.
             with sync_playwright() as playwright:
-                browser = playwright.chromium.launch()
+                browser = launch_browser(playwright)
                 context = browser.new_context(viewport={"width": 1440, "height": 1000})
                 context.add_cookies([{"name": "shinbot_session", "value": session, "url": urls["control"]}])
                 page = context.new_page()
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.goto(urls["control"])
-                page.locator('[data-view="board"]').click()
+                open_view(page, "board")
                 page.get_by_role("button", name="Small card cap", exact=True).click()
                 budget = page.get_by_label("Total token budget (optional)", exact=True)
                 expect(budget).to_have_value("1000")
@@ -242,7 +243,7 @@ with tempfile.TemporaryDirectory(prefix="shinbot-budgets-") as directory:
                 assert metrics() - before == 6
                 report["unlimited_default"] = {"used": 3600, "runs": 2, "model_calls": 6}
                 page.set_viewport_size({"width": 1440, "height": 1000})
-                page.locator('[data-view="settings"]').click()
+                open_view(page, "settings")
                 task_cap = page.get_by_label("Token cap per message (optional)", exact=True)
                 daily_cap = page.get_by_label("Token cap per 24 hours (optional)", exact=True)
                 expect(task_cap).to_have_value("")
@@ -251,7 +252,7 @@ with tempfile.TemporaryDirectory(prefix="shinbot-budgets-") as directory:
                 page.get_by_role("button", name="Save settings", exact=True).click()
                 expect(page.locator("#toast")).to_have_text("Settings saved.")
                 page.reload()
-                page.locator('[data-view="settings"]').click()
+                open_view(page, "settings")
                 expect(task_cap).to_have_value("1000")
                 expect(daily_cap).to_have_value("")
                 assert not errors, errors

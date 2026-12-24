@@ -21,6 +21,16 @@ test('compaction, connection loss and model preparation never invent completed w
   assert.equal(currentActivity({status:'running',progress:{phase:'thinking'}}).label,'Thinking through your request');
   assert.equal(currentActivity({status:'running',progress:{tools:[{name:'read_file',status:'running'}]}}).label,'Reading a file');
   assert.equal(actionDescription({tool:'custom_tool',args:'invalid'}).label,'Using custom tool');
+  const page=actionDescription({tool:'interface',args:{operation:'save_page',page:{title:'Habits'}}});
+  assert.deepEqual([page.label,page.detail],['Building a page','Habits']);
   assert.equal(actionDescription({tool:'plugin:kanban:1.0.0:card_history'}).label,'Reading card history');
   assert.equal(actionDescription({tool:'plugin:custom:1.0.0:search_records'}).label,'Using search records');
+});
+
+test('a chat that waits for its bot says which chat is in the way', () => {
+  const queued = {id:'b', status:'queued'};
+  assert.equal(currentActivity(queued).label, 'Waiting to start');
+  assert.deepEqual(currentActivity(queued, {bot:'Mira', title:'Verb drills'}),
+    {label:'Mira is finishing another chat first', detail:'Verb drills', icon:'clock', waiting:true});
+  assert.equal(currentActivity({...queued, status:'running'}, {bot:'Mira', title:'Verb drills'}).label, 'Preparing the next step');
 });

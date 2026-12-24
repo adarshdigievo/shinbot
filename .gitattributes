@@ -1,0 +1,8 @@
+# Plugin and template hashes cover file bytes, so every checkout must use the same line endings.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ttf binary
+*.woff2 binary
+*.ico binary
+*.icns binary

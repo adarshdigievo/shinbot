@@ -53,7 +53,7 @@ test('concurrent credential rotation cannot lose another provider',async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'shinbot-credentials-test-'));
  try{const file=path.join(dir,'credentials.json');const store=new FileCredentials(file);
  await Promise.all(Array.from({length:25},(_,i)=>store.modify('provider-'+i,async()=>({type:'api_key',key:'test-'+i}))));
- assert.equal((await store.list()).length,25);assert.equal((await fs.stat(file)).mode&0o777,0o600);
+ assert.equal((await store.list()).length,25);if(process.platform!=='win32') assert.equal((await fs.stat(file)).mode&0o777,0o600);
  await store.delete('provider-4');assert.equal(await store.read('provider-4'),undefined);
  assert.equal((await new FileCredentials(file).read('provider-5')).key,'test-5');
  }finally{await fs.rm(dir,{recursive:true,force:true});}

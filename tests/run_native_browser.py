@@ -15,6 +15,7 @@ import httpx
 import uvicorn
 from fastapi import Request
 from fastapi.responses import HTMLResponse, Response
+from journey import launch_browser, open_view
 from playwright.sync_api import expect, sync_playwright
 
 from shinbot.app import create_app
@@ -152,14 +153,14 @@ def main():
         try:
             wait(lambda: direct.get("/health").is_success)
             with sync_playwright() as playwright:
-                browser = playwright.chromium.launch()
+                browser = launch_browser(playwright)
                 context = browser.new_context(viewport={"width": 1440, "height": 1050})
                 context.add_cookies([{"name": "shinbot_session", "value": session, "url": origin}])
                 ui = context.new_page()
                 errors = []
                 ui.on("pageerror", lambda error: errors.append(str(error)))
                 ui.goto(origin)
-                ui.get_by_role("button", name="Computer", exact=True).click()
+                open_view(ui, "computer")
                 expect(ui.get_by_role("heading", name="Browser ready")).to_be_visible(timeout=15000)
                 assert direct.get("/health").json()["browser_running"] is False
                 ui.screenshot(path=str(OUT / "ready-light.png"))
@@ -260,7 +261,7 @@ def main():
                 assert not result.json().get("isError")
                 expect(ui.locator("#browser-mode")).to_have_text("View only")
                 ui.get_by_role("button", name="Home", exact=True).click()
-                ui.get_by_role("button", name="Computer", exact=True).click()
+                open_view(ui, "computer")
                 expect(image).to_be_visible()
                 assert direct.get("/lease").json()["lease"] == {"kind": "agent", "owner": "agent"}
                 ui.get_by_role("button", name="Settings", exact=True).click()

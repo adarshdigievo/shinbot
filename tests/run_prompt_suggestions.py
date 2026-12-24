@@ -16,6 +16,7 @@ from pathlib import Path
 
 import httpx
 import uvicorn
+from journey import launch_browser
 from playwright.sync_api import expect, sync_playwright
 
 from shinbot.app import create_app
@@ -133,7 +134,7 @@ with tempfile.TemporaryDirectory(prefix="shinbot-prompts-") as temporary:
             )
             response.raise_for_status()
         with sync_playwright() as p:
-            browser = p.chromium.launch()
+            browser = launch_browser(p)
             context = browser.new_context(viewport={"width": 1440, "height": 1000})
             context.add_cookies([{"name": "shinbot_session", "value": session, "url": urls["control"]}])
             page = context.new_page()
@@ -234,7 +235,6 @@ with tempfile.TemporaryDirectory(prefix="shinbot-prompts-") as temporary:
             mobile.on("pageerror", lambda error: errors.append(str(error)))
             mobile.emulate_media(reduced_motion="reduce")
             mobile.goto(urls["control"])
-            mobile.get_by_role("button", name="Open chat", exact=True).first.click()
             expect(mobile.locator("#prompt-suggestion")).to_be_visible()
             expect(mobile.locator("#prompt-suggestion")).to_have_text("Tab to complete")
             mobile.locator("#prompt").tap()

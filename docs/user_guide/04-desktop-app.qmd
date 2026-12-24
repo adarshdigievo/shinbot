@@ -1,0 +1,74 @@
+---
+title: "Desktop app"
+guide-section: "Getting started"
+execute:
+  enabled: false
+---
+
+The desktop app runs ShinBot on your computer without Docker, Python or a terminal. It can also open a ShinBot server that runs somewhere else.
+
+## Install
+
+Download the file for your computer from the [release page](https://github.com/adarshdigievo/shinbot/releases).
+
+| Computer | File | Needs |
+| --- | --- | --- |
+| Windows | `ShinBot-VERSION-x64.exe` | Windows 10 or newer. It also runs on Windows for ARM. |
+| Mac | `ShinBot-VERSION-arm64.dmg` | Apple silicon and macOS 15 or newer |
+| Ubuntu, Debian | `.deb` for `amd64` or `arm64` | |
+| Fedora, openSUSE | `.rpm` for `x86_64` or `aarch64` | |
+| Other Linux | `.AppImage` for `x86_64` or `arm64` | Make the file executable before you open it |
+
+Allow about 1 GB of disk space, and 2 GB free for an update. On an Intel Mac, use [Docker](installation.html).
+
+### The first time you open it
+
+The installers are not signed with a paid certificate, so your system asks once whether you trust them.
+
+- **Windows:** if SmartScreen appears, choose **More info**, then **Run anyway**.
+- **Mac:** drag ShinBot to **Applications** and open it. When macOS refuses, open **System Settings → Privacy & Security** and choose **Open Anyway**. Updates only work when the app is in Applications.
+
+The first start after installing or updating takes longer, up to about a minute. There is no password to choose: only the app's own window is signed in.
+
+## What it uses on your computer
+
+- **Browser:** ShinBot uses Chrome or Edge with a separate profile. If you have neither, it downloads Chromium.
+- **Commands on Windows:** bots need [Git for Windows](https://git-scm.com/download/win) to run shell commands. Everything else works without it.
+
+There is no container around a bot here. A command that you allow has the same access to your files as you do.
+
+## Close and quit
+
+Closing the window quits ShinBot, and scheduled jobs wait until you open it again. To keep jobs and channels working, choose **Keep Running When Closed** in the tray menu. On a Mac, closing the window leaves ShinBot running; choose **Quit ShinBot** to stop it.
+
+## Updates
+
+| Mode | What happens |
+| --- | --- |
+| Automatic | Downloads in the background and installs when you quit |
+| Ask | Tells you about a new version and waits for your answer. This is the default for `.deb` and `.rpm`, which ask for your administrator password. |
+| Off | Checks only when you choose **Check for Updates…** |
+
+ShinBot never restarts for an update while a bot is working. **Preview** versions arrive earlier and are less tested than **Stable** ones.
+
+The first start of a new version makes a copy of your data. If that version does not start, choose **Restore backup** on the page that appears. ShinBot keeps the last three copies. They do not include the workspace folder, which updates leave alone.
+
+## Connect to a server
+
+Choose **Connect to a Server…** in the tray menu and enter the address of your installation. A server on the internet must use HTTPS. A server on your own network can use HTTP, for example `http://192.168.1.20:8765`. Sign in with that installation's password.
+
+To return, open the same page and choose **Use this computer**. The two installations keep separate data.
+
+## Where your data is
+
+| System | Folder |
+| --- | --- |
+| Windows | `%APPDATA%\ShinBot` |
+| Mac | `~/Library/Application Support/ShinBot` |
+| Linux | `~/.config/ShinBot` |
+
+`data` holds conversations, sign-ins and the bots' workspace, `backups` the copies made before updates, and `logs` the log of each service. To copy the folder yourself, quit ShinBot first. Uninstalling the app keeps this folder, so delete it if you want to remove everything.
+
+## If it does not start
+
+Choose **Try again** on the failure page. If that does not help, choose **Open logs** and include the end of the named log in a [problem report](https://github.com/adarshdigievo/shinbot/issues). Remove private details first.

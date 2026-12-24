@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 import uvicorn
+from journey import launch_browser, refresh_chat
 from playwright.sync_api import expect, sync_playwright
 
 from shinbot.app import create_app
@@ -129,7 +130,7 @@ def main():
             core.db.execute("UPDATE tasks SET status='running',wait_reason=NULL WHERE id=?", (key,))
             core.db.execute("UPDATE actions SET status='executing',error=NULL WHERE id='browse'")
             with sync_playwright() as p:
-                browser = p.chromium.launch()
+                browser = launch_browser(p)
                 context = browser.new_context(viewport={"width": 1440, "height": 1000})
                 context.add_cookies([{"name": "shinbot_session", "value": session, "url": origin}])
                 website = context.new_page()
@@ -145,7 +146,7 @@ def main():
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.goto(origin)
-                expect(page.locator("#new-bot")).to_be_visible()
+                expect(page.locator("#sidebar-add-bot")).to_be_visible()
                 assert page.locator(f'[data-task="{old["id"]}"]').count() == 0
                 page.locator("#search-workspace").click()
                 query = page.locator("#chat-search-query")
@@ -169,12 +170,18 @@ def main():
                 expect(page.locator("[data-chat-result]")).to_have_count(60)
                 delayed = []
                 page.route("**/api/tasks/search?*", lambda route: delayed.append(route))
+
+                def held(count):
+                    for _ in range(100):
+                        if len(delayed) == count:
+                            return delayed[-1]
+                        page.wait_for_timeout(50)
+                    raise AssertionError(f"Expected {count} searches, saw {len(delayed)}")
+
                 query.fill("old request")
-                page.wait_for_timeout(300)
-                first = delayed.pop()
+                first = held(1)
                 query.fill("new request")
-                page.wait_for_timeout(300)
-                delayed.pop().fulfill(
+                held(2).fulfill(
                     json={
                         "items": [
                             {
@@ -239,9 +246,13 @@ def main():
                 core.db.execute("UPDATE actions SET status='completed' WHERE id='browse'")
                 progress.clear()
                 progress.update(phase="thinking")
+                refresh_chat(page)
                 expect(page.locator(".working")).to_contain_text("Thinking through your request")
                 progress.update(text="The cafe is open tomorrow morning.", created=time.time())
-                expect(page.locator(".working")).to_contain_text("Writing a reply")
+                refresh_chat(page)
+                # The words themselves replace the activity line while they arrive.
+                expect(page.locator(".message.writing")).to_contain_text("The cafe is open tomorrow morning.")
+                expect(page.locator(".working")).to_have_count(0)
                 core.db.execute("UPDATE tasks SET status='completed' WHERE id=?", (key,))
                 core.db.execute(
                     "UPDATE messages SET status='completed',answer=?,finished=? WHERE task_id=?",

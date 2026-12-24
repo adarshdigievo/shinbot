@@ -21,6 +21,7 @@ def help_topic(topic):
                 "notebook": "Shared notes and separate memories for each bot",
                 "jobs": "Scheduled jobs admitted by the service",
                 "plugins": "Versioned skills, MCP tools, sidebar apps, themes, UI patches, lifecycle hooks, channels and optional native toolkits",
+                "interface": "The owner can ask for a new theme, layout, screen or chart. Use the interface tool; read the interface topic first",
             },
             "live_state": "Call status for this conversation's model, permissions, selected extensions and browser profile. Call bots list for current profiles. Do not infer enabled tools from this help page.",
             "limits": [
@@ -43,6 +44,37 @@ def help_topic(topic):
             "templates": "Use export for a portable bot/group profile and save_template for the local library. Credentials, memories and chats are excluded. Publishing or opening a PR needs an explicit owner request.",
             "profile_schema": Profile.model_json_schema(),
             "template_schema": Template.model_json_schema(),
+        },
+        "interface": {
+            "workflow": [
+                "Call interface read first. It returns the current theme, layout, CSS and pages, with every valid choice.",
+                "Pick the smallest change that does what the owner asked. theme for colours, font, corners and spacing; layout for navigation, Home and chat width; css only for what those cannot express; save_page for a new screen, card or chart.",
+                "Apply it, then say in one sentence what changed. The owner sees an Undo button, so do not ask permission first. In Ask mode ShinBot itself asks before page code is saved. Ask only when the request could mean very different things.",
+                "To change an existing page, read_page and then edit_page with short exact replacements. Do not rewrite a page to change one part of it.",
+            ],
+            "theme": "Start from a preset when one is close, then override single colours. Give light and dark palettes unless the owner wants one mode. Contrast is checked: a rejected palette names the pair to fix. text is ink on background and surface; button is the main button; accent marks links and what is selected.",
+            "css": {
+                "limits": "One sheet of up to 40 KB that replaces the previous one. No url(), imports, fonts, backslashes or text in content, list markers or quotes. It is paused while a decision waits or Settings is on screen.",
+                "variables": "--paper --surface --sidebar --ink --muted --secondary --line --accent --primary --on-primary --selected --selected-ink --radius --space --font --chat-width --sidebar-width --text-read",
+                "selectors": ".sidebar .nav .crew .task-list .chat-row .topbar .home-page .home-composer .home-list .messages .message.user .message.assistant .composer .custom-card",
+            },
+            "pages": {
+                "placement": "page is its own screen in the navigation, home a card on Home, panel a card beside every chat, chat a card in this conversation. Use chat for a chart or a small tool that answers the question at hand.",
+                "html": "Body markup with inline style and script, up to 300 KB. It runs in a sandbox: nothing loads from the internet, and it has no cookies or access to the owner's account. Embed the data it needs. Images must be data: URIs; draw charts with SVG or canvas.",
+                "style": "Use var(--ink), var(--muted), var(--surface), var(--line), var(--accent), var(--primary), var(--on-primary) and var(--radius) so the page follows the owner's theme in light and dark. button.primary is styled already. Do not add a page title; the app shows one.",
+                "calls": [
+                    "await shinbot.storage.get(key), shinbot.storage.set(key, value), shinbot.storage.delete(key): JSON kept with the page on every device",
+                    "await shinbot.data('tasks' | 'jobs' | 'notes' | 'bots'): current ShinBot data as an array. The owner allows this on the page first, once for each version, so call it only when the page needs it and handle a refusal",
+                    "shinbot.on('data', fn): stored data changed, for example through interface set_data; shinbot.on('theme', fn): colours changed, redraw a canvas",
+                    "shinbot.compose(text): put a draft in a new chat for the owner to send. Like open, it works only right after the owner clicks something on the page",
+                    "shinbot.open(view): open home, jobs, notebook, bots, computer, board, projects, calendar, plugins, settings or page/ID",
+                    "shinbot.toast(text); shinbot.resize(height) only to override the automatic height",
+                ],
+                "live_data": "interface set_data {id,key,value} updates a page from a chat or a scheduled job. For a page that stays current, such as a morning summary, create a job whose instructions gather the data and call set_data, and let the page read storage and listen for data. restore_data {id} puts back what bots overwrote.",
+                "example": "<ul id=list></ul><form><input name=item placeholder='Add an item' required> <button class=primary>Add</button></form><script>const list=document.querySelector('#list');async function draw(){const items=await shinbot.storage.get('items')||[];list.replaceChildren(...items.map((text,i)=>{const li=document.createElement('li');li.textContent=text;li.onclick=async()=>{items.splice(i,1);await shinbot.storage.set('items',items);draw();};return li;}));}document.querySelector('form').onsubmit=async e=>{e.preventDefault();const items=await shinbot.storage.get('items')||[];items.push(e.target.item.value);await shinbot.storage.set('items',items);e.target.reset();draw();};shinbot.on('data',draw);draw();</script>",
+            },
+            "commands": "The owner can also type /theme, /layout, /page, /widget, /undo, /redo and /plugin in the message box, or use Settings > Appearance. A message that begins with one of these and reaches you is a request in the owner's words: do what follows the command.",
+            "plugin_or_page": "Use a page for something this installation needs. Use a plugin when it needs the network, runs code on a schedule or in tools, changes existing screens with JavaScript, or should be shared with other people. Plugin code needs review and approval; pages need it only in Ask mode.",
         },
         "approvals": {
             "workflow": "The chat composer offers Auto, Ask, and Full access. Auto is the default: routine navigation and recognized search controls proceed; destructive or unclear actions require a separate Allow once or Decline decision. Browser checks use the actual target and are repeated before execution; changed targets need a new decision. Ask requests permission before commands and browser actions, honoring eligible saved rules; file writes and commands that change something still need a separate Allow once decision, as in Auto. When the owner uses Telegram, approval requests reach that chat with Allow and Decline buttons. Full access runs actions without approval and is an explicit owner choice. Human browser takeover, plugin access, security scans and recovery holds still apply. Never evade a pending or denied decision by changing tools or arguments.",
@@ -100,9 +132,24 @@ def help_topic(topic):
         },
     }
     if topic not in topics:
-        raise ValueError("Choose overview, bots, plugins, approvals, storage or updates.")
+        raise ValueError("Choose overview, bots, interface, plugins, approvals, storage or updates.")
     result = topics[topic]
-    if os.getenv("SHINBOT_NATIVE_EXECUTION") == "1" or os.getenv("SHINBOT_INSTALLATION") == "native":
+    if os.getenv("SHINBOT_INSTALLATION") == "app":
+        if topic == "storage":
+            result.clear()
+            result.update(
+                host="This is the ShinBot desktop app. Chats, notes, files, settings and browser profiles are in the app's private data folder on this computer. Use status for the workspace path.",
+                backup="Quit ShinBot, then copy its data folder to a private place. The copy includes credentials and must be protected. The Docker backup command does not apply.",
+                code="Commands and code plugins run as the owner's own account on this computer, so they stay off until the owner turns them on in Settings > Permissions or connects an installation that runs in Docker. status reports whether they are on. Never suggest a way around that choice.",
+            )
+        elif topic == "updates":
+            result.clear()
+            result.update(
+                discovery="The app checks GitHub releases by itself. Settings > Updates shows the installed version, the channel and whether updates install automatically, ask first or are off.",
+                apply="Only the owner can install an update, from Settings > Updates or the app's menu. It downloads in the background and applies when ShinBot restarts. Chats and files are kept.",
+                boundary="You cannot update the app through a chat tool or a command.",
+            )
+    elif os.getenv("SHINBOT_NATIVE_EXECUTION") == "1" or os.getenv("SHINBOT_INSTALLATION") == "native":
         if topic == "storage":
             result.update(
                 services="This native installation stores its five service data directories under ~/.shinbot/native, outside the Python environment. Computer runs with the owner's macOS account permissions. Use status for the actual workspace and gateway paths.",
@@ -151,7 +198,9 @@ def help_topic(topic):
         }
         result["example_files"] = {
             "shinbot-plugin.json": json.dumps(manifest, indent=2),
-            "LICENSE": (Path(__file__).parent / "bundled/official/plugins/projects/LICENSE").read_text(),
+            "LICENSE": (Path(__file__).parent / "bundled/official/plugins/projects/LICENSE").read_text(
+                "utf-8"
+            ),
             "server.py": 'from mcp.server.fastmcp import FastMCP\nmcp = FastMCP("Text helper")\n@mcp.tool()\ndef count_words(text: str) -> dict:\n    return {"words": len(text.split())}\nif __name__ == "__main__":\n    mcp.run()\n',
         }
         result["example_stage_call"] = {"operation": "stage", "path": "plugins/text-helper"}

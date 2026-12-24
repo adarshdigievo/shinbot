@@ -4,7 +4,9 @@ import subprocess
 import sys
 
 import pytest
+from platform_support import private
 
+from shinbot import compat
 from shinbot.bots import BOT_COLORS, Bots, Template
 from shinbot.volume_admin import service_filter, validate_archive
 
@@ -204,7 +206,7 @@ def test_bootstrap_secret_is_atomic_and_empty_secret_fails_closed(tmp_path):
     with ThreadPoolExecutor(max_workers=8) as pool:
         values = list(pool.map(lambda _: secret_file(path), range(24)))
     assert len(set(values)) == 1 and len(values[0]) >= 32
-    assert path.stat().st_mode & 0o777 == 0o600
+    assert private(path)
     path.write_text("")
     with pytest.raises(ValueError, match="Invalid secret"):
         secret_file(path)
@@ -249,7 +251,8 @@ def test_backup_preserves_absolute_symlink_without_extracting_through_it(tmp_pat
         validate_archive(archive)
         archive.extractall(tmp_path, filter=service_filter)
     assert (tmp_path / "workspace/python").is_symlink()
-    assert (tmp_path / "workspace").stat().st_mode & 0o777 == 0o755
+    if not compat.WINDOWS:
+        assert (tmp_path / "workspace").stat().st_mode & 0o777 == 0o755
     data = io.BytesIO()
     with tarfile.open(fileobj=data, mode="w") as archive:
         link = tarfile.TarInfo("workspace/link")

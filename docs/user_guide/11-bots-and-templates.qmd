@@ -9,9 +9,9 @@ Use different bots for recurring kinds of work, such as research, writing and pl
 
 ## Create a bot
 
-On Home, choose **Create bot**. Give it a name and describe how it should help. Select a group if you want to organize it with related bots. Role and browser changes apply to new conversations.
+Open **Bots** and choose **Create bot**, or choose **New** beside your bots in the sidebar. Give it a name and describe how it should help. Select a group if you want to organize it with related bots. Role and browser changes apply to new conversations.
 
-New bots receive a random colour from six options, favouring colours your other bots use least. To change it, choose **Edit** on the bot’s Home card, select a **Bot colour**, and save. The colour appears in the sidebar, profile card and chats, and stays saved across devices and restarts.
+New bots receive a random colour from six options, favouring colours your other bots use least. To change it, choose **Edit** beside the bot, select a **Bot colour**, and save. The colour appears in the sidebar, profile card and chats, and stays saved across devices and restarts.
 
 Notebook pages and Computer workspace files are shared across the installation. Separate bot profiles do not create separate human accounts or filesystem sandboxes.
 
@@ -27,7 +27,7 @@ The browser service has one interactive display and serializes browser work. It 
 
 ## Start from a template
 
-Home lists bundled templates. Open a preview to inspect its profiles, instructions and sharing choices before importing it. Templates can describe one bot or a group of bots.
+**Bots** lists bundled templates. Open a preview to inspect its profiles, instructions and sharing choices before importing it. Templates can describe one bot or a group of bots.
 
 The official catalog is [adarshdigievo/shinbot-official-templates](https://github.com/adarshdigievo/shinbot-official-templates). Add a personal repository with **Template repository** or:
 
@@ -51,4 +51,4 @@ To contribute a reusable template, see [the template authoring guide](../develop
 
 ## Save a template with your bot
 
-Ask a bot to export its current profile or group, then save the result as a local template with a name and version. It asks for approval before saving. The template appears in Home under **Saved templates** and can be installed again. The export contains profile settings and instructions, not conversations, memories or account credentials. Publishing to a repository or submitting a pull request is a separate action.
+Ask a bot to export its current profile or group, then save the result as a local template with a name and version. It asks for approval before saving. The template appears in **Bots** under **Saved templates** and can be installed again. The export contains profile settings and instructions, not conversations, memories or account credentials. Publishing to a repository or submitting a pull request is a separate action.

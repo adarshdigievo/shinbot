@@ -15,6 +15,7 @@ import websockets
 from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from playwright.async_api import async_playwright
 
+from .. import compat
 from ..attachments import FileStore, file_name
 from ..browser_policy import assess, endpoint, public_destination
 from . import desktop
@@ -52,10 +53,11 @@ async def lifespan(app):
     os.umask(0o077)
     DATA.mkdir(parents=True, exist_ok=True)
     journal = Journal(DATA)
+    compat.stop_with_parent()
     password_file = DATA / "view-password"
     if not password_file.exists():
-        password_file.write_text(secrets.token_hex(4))
-    vnc_password = password_file.read_text().strip()
+        password_file.write_text(secrets.token_hex(4), "utf-8")
+    vnc_password = password_file.read_text("utf-8").strip()
     playwright = await async_playwright().start()
     launcher = None
     try:
@@ -819,6 +821,12 @@ async def release_agent(payload: dict):
                 await close_browser()
             lease = None
     return {"released": True, "closed": browser is None}
+
+
+@app.post("/resume", dependencies=[Depends(service_auth)])
+async def resume(payload: dict):
+    cancelled.discard(payload["task_id"])
+    return {"resumed": True}
 
 
 @app.post("/cancel", dependencies=[Depends(service_auth)])

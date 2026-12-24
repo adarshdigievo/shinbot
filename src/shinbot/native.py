@@ -1,6 +1,5 @@
 """Run a configured local installation as a macOS user service."""
 
-import fcntl
 import json
 import os
 import plistlib
@@ -16,6 +15,8 @@ from pathlib import Path
 import httpx
 import typer
 
+from . import compat
+
 app = typer.Typer(help="Manage the native installation on this Mac.", no_args_is_help=True)
 LABEL = "dev.shinbot.native"
 
@@ -29,7 +30,7 @@ def configuration():
     path = root / "config.json"
     if not path.is_file():
         raise ValueError("A native installation has not been configured on this Mac.")
-    config = json.loads(path.read_text())
+    config = json.loads(path.read_text("utf-8"))
     if config.get("computer_consent") != "macos-account" and not config.get("desktop", {}).get("enabled"):
         raise ValueError("Native Computer needs the owner's explicit consent to use their macOS account.")
     for name in ("runtime", "computer", "browser"):
@@ -132,7 +133,7 @@ def supervise():
     os.umask(0o077)
     root, config = configuration()
     lock = (root / "native.lock").open("a")
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    compat.lock(lock, blocking=False)
     services = ["runtime", "computer", "browser", "control"]
     if config.get("desktop", {}).get("enabled"):
         services = ["runtime", "desktop", "control"]
@@ -181,10 +182,12 @@ def supervise():
                     cwd=root,
                     stdout=streams[name],
                     stderr=streams[name],
-                    start_new_session=True,
+                    **compat.SPAWN,
                 )
                 retries[name] = time.monotonic() + 5
-                (root / "processes.json").write_text(json.dumps({k: p.pid for k, p in children.items()}))
+                (root / "processes.json").write_text(
+                    json.dumps({k: p.pid for k, p in children.items()}), "utf-8"
+                )
             if time.monotonic() - rotated > 60:
                 # Services run for weeks; check their logs while they run, not only at start.
                 rotated = time.monotonic()
@@ -200,7 +203,7 @@ def supervise():
                 try:
                     process.wait(timeout=40 if name == "desktop" else 15)
                 except subprocess.TimeoutExpired:
-                    os.killpg(process.pid, signal.SIGKILL)
+                    compat.kill_group(process)
                     process.wait(timeout=5)
         for stream in streams.values():
             stream.close()
@@ -266,7 +269,7 @@ def stop():
         deadline = time.monotonic() + 80
         while True:
             try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                compat.lock(lock, blocking=False)
                 break
             except BlockingIOError:
                 if time.monotonic() >= deadline:
@@ -373,7 +376,7 @@ def desktop_enable(
             )
         offline_copy(root, config, root, restore_computer=True)
         temporary = root / "config.next.json"
-        temporary.write_text(json.dumps(config))
+        temporary.write_text(json.dumps(config), "utf-8")
         temporary.chmod(0o600)
         temporary.replace(root / "config.json")
         start()
@@ -400,7 +403,7 @@ def desktop_enable(
         typer.echo(f"Desktop enabled. Backup: {backup}. Browser sign-ins use a separate Linux profile.")
     except BaseException:
         stop()
-        (root / "config.json").write_text(json.dumps(previous))
+        (root / "config.json").write_text(json.dumps(previous), "utf-8")
         start()
         raise
 
@@ -463,7 +466,7 @@ def desktop_disable():
             raise
         config["desktop"]["enabled"] = False
         temporary = root / "config.next.json"
-        temporary.write_text(json.dumps(config))
+        temporary.write_text(json.dumps(config), "utf-8")
         temporary.chmod(0o600)
         temporary.replace(root / "config.json")
         shutil.rmtree(previous)

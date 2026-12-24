@@ -1,4 +1,4 @@
-"""Keep package, runtime and container versions aligned before publishing."""
+"""Keep package, runtime, desktop and container versions aligned before publishing."""
 
 import argparse
 import json
@@ -11,10 +11,17 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 SERVICES = ("control", "runtime", "computer", "browser")
 COMPOSE_FILES = ("deploy/compose.yaml", "deploy/compose.release.yaml", "tests/compose.test.yaml")
+NODE_FILES = (
+    "runtime/package.json",
+    "runtime/package-lock.json",
+    "desktop/package.json",
+    "desktop/package-lock.json",
+)
 VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:(a|b|rc)(0|[1-9]\d*))?")
 
 
 def runtime_version(version):
+    """The same version as npm, the desktop app and release tags write it: 0.2.0a1 is 0.2.0-alpha.1."""
     match = VERSION.fullmatch(version)
     if not match:
         raise ValueError("Use MAJOR.MINOR.PATCH, optionally followed by aN, bN or rcN (for example 0.2.0a1).")
@@ -29,15 +36,16 @@ def runtime_version(version):
 def check(root=ROOT, tag=None, prerelease=None):
     version = tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"]
     node_version = runtime_version(version)
-    if tag is not None and tag != "v" + version:
-        raise ValueError(f"Release tag must be v{version}; got {tag!r}.")
+    # Desktop updaters compare tags as semantic versions, so tags use the npm form.
+    if tag is not None and tag != "v" + node_version:
+        raise ValueError(f"Release tag must be v{node_version}; got {tag!r}.")
     is_prerelease = bool(VERSION.fullmatch(version).group(4))
     if prerelease is not None and prerelease != is_prerelease:
         raise ValueError("GitHub's prerelease flag must agree with the package version.")
     init = (root / "src/shinbot/__init__.py").read_text()
     if f'__version__ = "{version}"' not in init:
         raise ValueError("src/shinbot/__init__.py does not match pyproject.toml.")
-    for filename in ("runtime/package.json", "runtime/package-lock.json"):
+    for filename in NODE_FILES:
         data = json.loads((root / filename).read_text())
         if data["version"] != node_version or data.get("packages", {"": data})[""]["version"] != node_version:
             raise ValueError(f"{filename} does not match {node_version}.")
@@ -64,7 +72,7 @@ def set_version(version, root=ROOT):
         if count != 1:
             raise ValueError(f"Could not find version in {filename}.")
         path.write_text(text)
-    for filename in ("runtime/package.json", "runtime/package-lock.json"):
+    for filename in NODE_FILES:
         path = root / filename
         data = json.loads(path.read_text())
         data["version"] = node_version
@@ -127,7 +135,9 @@ def main():
         else:
             flag = None if args.prerelease is None else args.prerelease == "true"
             version, prerelease = check(tag=args.tag, prerelease=flag)
-            print(f"version={version}\nstable={str(not prerelease).lower()}")
+            print(
+                f"version={version}\nsemver={runtime_version(version)}\nstable={str(not prerelease).lower()}"
+            )
     except (ValueError, KeyError) as exc:
         parser.exit(1, f"Release check failed: {exc}\n")
 

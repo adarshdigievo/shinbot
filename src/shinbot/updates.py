@@ -10,7 +10,7 @@ import httpx
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
-from . import __version__
+from . import __version__, execution
 
 REPOSITORY = "adarshdigievo/shinbot"
 GITHUB = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
@@ -157,6 +157,13 @@ class Updates:
         value = self.db.setting("release_check", {})
         if value.get("current_version") != __version__:
             value = {}
+        installation = (
+            "app"
+            if execution.desktop_app()
+            else "native"
+            if os.getenv("SHINBOT_INSTALLATION") == "native" or execution.native()
+            else "docker"
+        )
         return {
             "current_version": __version__,
             "status": "unchecked",
@@ -166,15 +173,8 @@ class Updates:
             "update_command": "shinbot update --latest",
             "message": "Check GitHub and PyPI for a new stable release.",
             **value,
-            "installation": "native"
-            if os.getenv("SHINBOT_INSTALLATION") == "native" or os.getenv("SHINBOT_NATIVE_EXECUTION") == "1"
-            else "docker",
-            **(
-                {"update_command": None}
-                if os.getenv("SHINBOT_INSTALLATION") == "native"
-                or os.getenv("SHINBOT_NATIVE_EXECUTION") == "1"
-                else {}
-            ),
+            "installation": installation,
+            **({"update_command": None} if installation != "docker" else {}),
             "automatic": self.db.setting("release_checks_enabled", True),
             "stale": bool(value and time.time() - value["checked_at"] >= CHECK_INTERVAL),
         }
@@ -191,6 +191,8 @@ class Updates:
             return self.snapshot()
 
     async def run(self):
+        if execution.desktop_app():
+            return  # The app checks for its own updates.
         while True:
             if self.db.setting("release_checks_enabled", True):
                 await self.check()

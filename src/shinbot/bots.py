@@ -98,7 +98,7 @@ class Bots:
             self.catalog(
                 OFFICIAL_TEMPLATES,
                 "bundled-0.1.0a1",
-                {str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*") if p.is_file()},
+                {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()},
             )
 
     def get(self, bot_id):

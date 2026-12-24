@@ -10,6 +10,12 @@ ShinBot supports one owner with multiple bot profiles. Use a capable tool-callin
 
 ## Get started
 
+### Desktop app
+
+Download ShinBot for Windows, macOS or Linux from the [release page](https://github.com/adarshdigievo/shinbot/releases). It needs no Docker, Python or terminal, and it updates itself. The [desktop guide](https://adarshdigievo.github.io/shinbot/docs/user-guide/desktop-app.html) covers the first start, updates and connecting to a server.
+
+### Docker, on a computer or server
+
 Use Linux or macOS, Python 3.13 or newer, [uv](https://docs.astral.sh/uv/) and a running Docker-compatible engine with Docker Compose.
 
 ```sh
@@ -37,11 +43,12 @@ See the [installation guide](https://adarshdigievo.github.io/shinbot/docs/user-g
 | Use a persistent browser, watch it work, take control and hand it back | [Computer](https://adarshdigievo.github.io/shinbot/docs/user-guide/browser-and-files.html) |
 | Create bot profiles and groups, share templates, and choose private, group or shared browser logins | [Bots and templates](https://adarshdigievo.github.io/shinbot/docs/user-guide/bots-and-templates.html) |
 | Keep editable notes and explicitly saved memories, with search and Markdown exports | [Notebook](https://adarshdigievo.github.io/shinbot/docs/user-guide/notes-and-memory.html) |
+| Change the theme and layout, and add pages and cards, by asking | [Your interface](https://adarshdigievo.github.io/shinbot/docs/user-guide/your-interface.html) |
 | Run one-time tasks and recurring routines | [Scheduled jobs](https://adarshdigievo.github.io/shinbot/docs/user-guide/scheduled-jobs.html) |
 | Connect MCP, install plugins and skills, and review procedures learned from tested work | [Plugins](https://adarshdigievo.github.io/shinbot/docs/user-guide/plugins.html) |
 | Choose model providers, supported subscription sign-ins or compatible local endpoints | [Models](https://adarshdigievo.github.io/shinbot/docs/user-guide/models.html) |
 
-The app supports light, dark and system appearance. System is the default; your choice is saved in the browser.
+ShinBot can also redesign itself. Ask a bot for a new look, another layout or a small page of your own, or type `/theme forest`. Every change can be undone. See [Change how ShinBot looks and works](https://adarshdigievo.github.io/shinbot/docs/user-guide/your-interface.html).
 
 ## Your installation and data
 
@@ -73,7 +80,7 @@ Four services start by default. ShinBot uses published upstream packages through
 
 ## Extend ShinBot
 
-Add sidebar apps, themes, chat and tool hooks, MCP servers, skills or bot templates through plugins. The [extension guide](https://adarshdigievo.github.io/shinbot/docs/user-guide/extending.html) explains the options and how to build your own.
+Add sidebar apps, chat and tool hooks, MCP servers, skills or bot templates through plugins. The [extension guide](https://adarshdigievo.github.io/shinbot/docs/user-guide/extending.html) explains the options and how to build your own.
 
 The optional [Projects plugin](https://adarshdigievo.github.io/shinbot/docs/user-guide/plugins.html#coding-projects-and-parallel-tasks) adds a GitHub attention inbox, issue-linked bot conversations and reminders, repository browsing, parallel worktrees and bot delegation. The optional Calendar plugin connects Google Calendar with read-only access and shows events alongside scheduled bot work. Manage encrypted integration and plugin credentials through Settings → Secrets. The [Kanban plugin](https://adarshdigievo.github.io/shinbot/docs/user-guide/plugins.html#kanban-board) adds a board for work that needs several runs.
 

@@ -22,6 +22,8 @@ class Config:
     service_token: str = field(default_factory=lambda: os.getenv("SHINBOT_SERVICE_TOKEN", ""))
     computer_token: str = field(default_factory=lambda: os.getenv("SHINBOT_COMPUTER_TOKEN", ""))
     browser_token: str = field(default_factory=lambda: os.getenv("SHINBOT_BROWSER_TOKEN", ""))
+    # Known only to the desktop app that started this gateway; it signs its own window in.
+    desktop_token: str = field(default_factory=lambda: os.getenv("SHINBOT_DESKTOP_TOKEN", ""))
     safe_mode: bool = field(default_factory=lambda: os.getenv("SHINBOT_SAFE_MODE", "0") == "1")
     # Reverse proxies in front of the gateway that append the client to X-Forwarded-For. 0 trusts none.
     trusted_proxies: int = field(
@@ -50,7 +52,7 @@ def secret_file(path: Path) -> str:
             os.link(temporary, path)
         except FileExistsError:
             pass
-        result = path.read_text().strip()
+        result = path.read_text("utf-8").strip()
         if len(result) < 32:
             raise ValueError(f"Invalid secret file {path.name}. Stop ShinBot and restore it from a backup.")
         return result

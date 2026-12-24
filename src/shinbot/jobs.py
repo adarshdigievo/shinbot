@@ -1,4 +1,5 @@
 import json
+import re
 import time
 from contextlib import nullcontext
 from datetime import datetime, timedelta
@@ -45,6 +46,30 @@ def next_run(kind, spec, tz, after):
     if run is None:
         raise ValueError("No valid upcoming run was found.")
     return run
+
+
+DAYS = ("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
+
+
+def schedule_words(kind, spec, tz):
+    """A schedule the way people say it, or None when only its own notation is exact."""
+    try:
+        zone = time_zone(tz)
+        if kind == "once":
+            local = datetime.fromtimestamp(next_run(kind, spec, tz, 0), zone)
+            return f"{local:%A} {local.day} {local:%B %Y} at {local:%H:%M} ({tz})"
+        if kind == "interval":
+            seconds = int(spec)
+            size, unit = next(
+                (size, unit) for size, unit in ((86400, "day"), (3600, "hour"), (60, "minute")) if seconds % size == 0
+            )
+            return f"Every {unit}" if seconds == size else f"Every {seconds // size} {unit}s"
+        next_run(kind, spec, tz, time.time())
+        minute, hour, days = re.fullmatch(r"(\d{1,2}) (\d{1,2}) \* \* (\*|1-5|[0-6])", spec).groups()
+        when = {"*": "Every day", "1-5": "Weekdays"}.get(days) or f"Every {DAYS[int(days)]}"
+        return f"{when} at {int(hour):02}:{int(minute):02} ({tz})"
+    except (ValueError, TypeError, AttributeError, OverflowError, StopIteration):
+        return None
 
 
 def instants(wall, zone, repeat):

@@ -1,6 +1,5 @@
 """Control-service credential storage. No secret-reading API is exposed to agents."""
 
-import fcntl
 import hashlib
 import json
 import os
@@ -8,6 +7,8 @@ import tempfile
 from contextlib import contextmanager
 
 from cryptography.fernet import Fernet, InvalidToken
+
+from . import compat
 
 
 class Vault:
@@ -18,9 +19,9 @@ class Vault:
 
     @contextmanager
     def locked(self):
-        fd = os.open(self.directory / "lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        fd = os.open(self.directory / "lock", os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
         with os.fdopen(fd, "w") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+            compat.lock(lock)
             yield
 
     def cipher(self):
@@ -47,11 +48,7 @@ class Vault:
                 output.flush()
                 os.fsync(output.fileno())
             os.replace(name, path)
-            fd = os.open(self.directory, os.O_RDONLY)
-            try:
-                os.fsync(fd)
-            finally:
-                os.close(fd)
+            compat.sync_directory(self.directory)
         finally:
             if os.path.exists(name):
                 os.unlink(name)
@@ -81,7 +78,7 @@ class Vault:
         with self.locked():
             values = self._read(scope)
             if legacy and legacy.exists():
-                values = {**json.loads(legacy.read_text()), **values}
+                values = {**json.loads(legacy.read_text("utf-8")), **values}
             for key, value in changes.items():
                 if value is None:
                     values.pop(key, None)

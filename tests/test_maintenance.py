@@ -7,8 +7,9 @@ import tarfile
 from pathlib import Path
 
 import pytest
+from platform_support import private
 
-from shinbot import cli, maintenance
+from shinbot import cli, compat, maintenance
 from shinbot.volume_admin import VOLUMES
 
 
@@ -62,7 +63,7 @@ def installation(monkeypatch, tmp_path):
 def test_backup_includes_private_host_settings_and_validates_every_payload(installation, tmp_path):
     archive = tmp_path / "complete.tar.gz"
     maintenance.backup(archive)
-    assert archive.stat().st_mode & 0o777 == 0o600
+    assert private(archive)
     with maintenance.unpack(archive) as (data, root, manifest):
         assert manifest["format"] == 2
         assert "TELEGRAM_BOT_TOKEN=private" in (root / "deploy.env").read_text()
@@ -200,6 +201,7 @@ def test_compose_snapshot_preserves_literal_dollars(tmp_path):
     assert json.loads(file.read_text())["services"]["control"]["environment"]["KEY"] == "secret$$VALUE"
 
 
+@pytest.mark.skipif(compat.WINDOWS, reason="Windows children cannot inherit a file lock")
 def test_docker_child_keeps_maintenance_lock_if_launcher_exits(installation):
     import sys
 

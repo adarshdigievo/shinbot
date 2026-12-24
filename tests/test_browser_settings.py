@@ -1,9 +1,10 @@
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 
-from shinbot.services.browser_backends import profile_path
+from shinbot.services.browser_backends import catalog, profile_path
 
 
 def test_existing_browser_choice_survives_upgrade_and_partial_settings(application, owner):
@@ -126,3 +127,16 @@ async def test_queued_followup_keeps_browser_open_until_its_reply_finishes(appli
     await core.coordinator.tick()
     releases = [call.args[2] for call in remote.await_args_list if call.args[1] == "/agent/release"]
     assert releases[-1]["close"] is True
+
+
+def test_the_desktop_app_offers_only_the_browser_it_uses(monkeypatch, tmp_path):
+    browser = tmp_path / "msedge.exe"
+    browser.write_bytes(b"")
+    playwright = SimpleNamespace(chromium=SimpleNamespace(executable_path=str(tmp_path / "missing")))
+    monkeypatch.setenv("SHINBOT_BROWSER_EXECUTABLE", str(browser))
+    assert len(catalog(playwright)) > 1
+    monkeypatch.setenv("SHINBOT_INSTALLATION", "app")
+    rows = catalog(playwright)
+    assert [(row["name"], row["ready"]) for row in rows] == [("Microsoft Edge", True)]
+    browser.unlink()
+    assert catalog(playwright)[0]["ready"] is False

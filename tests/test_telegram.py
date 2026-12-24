@@ -321,6 +321,8 @@ def test_action_wording_matches_the_app():
         "example.com/a",
     )
     assert describe("plugin:github:1.0.0:create_issue", {}) == ("Using create issue", "")
+    page = {"operation": "save_page", "page": {"id": "habits", "title": "Habits"}}
+    assert describe("interface", page) == ("Building a page", "Habits")
     assert describe("write_file", {"path": "notes/a.md"}) == ("Writing a file", "notes/a.md")
 
 
@@ -473,7 +475,14 @@ async def test_standing_approvals_and_job_notifications(linked, core):
     action = pending_action(core, task_id, "write_file", {"path": "report.md", "content": "x"})
     assert (await core.action(action))["status"] == "pending"
     prompt = linked.approval_prompt(action["id"])
-    assert "<pre>report.md</pre>" in prompt["html"] and len(prompt["buttons"]) == 1
+    assert "Write the file report.md\n<pre>x</pre>" in prompt["html"] and len(prompt["buttons"]) == 1
+    # A request that does not fit can be declined here, but only its chat shows all of it.
+    long = pending_action(core, task_id, "write_file", {"path": "long.md", "content": "a" * 5000 + "b"})
+    core.db.execute("UPDATE tasks SET status='running' WHERE id=?", (task_id,))
+    assert (await core.action(long))["status"] == "pending"
+    cut = linked.approval_prompt(long["id"])
+    assert [b[0] for row in cut["buttons"] for b in row] == ["Decline"] and "only part" in cut["html"]
+    assert len(cut["html"]) < 4096
     assert "separate decision" in linked.decide(action["id"], "a")[1]
     job = core.jobs.save({"name": "Nightly", "prompt": "run", "kind": "interval", "spec": "60", "timezone": "UTC"})
     job_task = core.jobs.tick(job["next_run"] + 1)[0]

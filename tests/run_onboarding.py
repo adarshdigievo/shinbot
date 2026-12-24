@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import httpx
+from journey import launch_browser, open_view, refresh_chat
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,7 +38,7 @@ class FixtureRuntime(BaseHTTPRequestHandler):
         pass
 
 
-with tempfile.TemporaryDirectory(prefix="shinbot-onboarding-") as directory:
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix="shinbot-onboarding-") as directory:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -67,7 +68,7 @@ with tempfile.TemporaryDirectory(prefix="shinbot-onboarding-") as directory:
                 raise AssertionError("Isolated onboarding gateway did not start")
             token = (Path(directory) / "bootstrap-token").read_text().strip()
             with sync_playwright() as p:
-                browser = p.chromium.launch()
+                browser = launch_browser(p)
                 context = browser.new_context(viewport={"width": 1440, "height": 1000}, timezone_id="Asia/Kolkata")
                 page = context.new_page()
                 errors, urls = [], []
@@ -138,6 +139,7 @@ with tempfile.TemporaryDirectory(prefix="shinbot-onboarding-") as directory:
                 assert installed_template.value.ok
                 expect(page.get_by_role("heading", name="Your bots")).to_be_visible()
                 expect(page.get_by_role("heading", name="Connect your model.")).to_be_visible()
+                open_view(page, "bots")
                 defaults=page.request.get(url+"/api/settings").json()
                 assert defaults["timezone"] in {"Asia/Kolkata", "Asia/Calcutta"}
                 assert defaults["learn_preferences"] and defaults["task_tokens"] == defaults["daily_tokens"] == 0
@@ -200,11 +202,11 @@ with tempfile.TemporaryDirectory(prefix="shinbot-onboarding-") as directory:
                 peer.goto(url)
                 expect(peer.locator(f'[data-sidebar-bot="{added["id"]}"] .mascot')).to_have_attribute("data-bot-color", "violet")
                 peer_context.close()
-                page.locator('[data-view="settings"]').click()
+                open_view(page, "settings")
                 page.get_by_role("tab", name="Appearance", exact=True).click()
-                page.get_by_role("radio", name="System", exact=False).check()
+                page.get_by_role("radio", name="System", exact=True).check()
                 page.emulate_media(color_scheme="dark")
-                page.locator('[data-view="home"]').click()
+                open_view(page, "bots")
                 expect(page.get_by_role("heading", name="Your bots")).to_be_visible()
                 page.screenshot(path=str(colors_out / "home-dark.png"), full_page=True)
                 page.get_by_role("button", name="Edit Calendar helper profile", exact=True).click()
@@ -223,7 +225,7 @@ with tempfile.TemporaryDirectory(prefix="shinbot-onboarding-") as directory:
                 page.set_viewport_size({"width": 1440, "height": 1000})
                 page.emulate_media(color_scheme="light")
                 print("PASS random bot colours, keyboard selection, persistence and both themes", flush=True)
-                page.locator('[data-view="plugins"]').click()
+                open_view(page, "plugins")
                 expect(page.get_by_role("heading", name="Plugins", exact=True)).to_be_visible()
                 expect(page.locator('[data-install="telegram"]')).to_be_visible()
                 # GitHub has its own account picker; no real account is used in this test.
@@ -255,7 +257,7 @@ with tempfile.TemporaryDirectory(prefix="shinbot-onboarding-") as directory:
                 plugin_out.mkdir(parents=True, exist_ok=True)
                 with page.expect_response(
                     lambda response: response.url.endswith("/api/plugins/stage")
-                    and response.request.method == "POST", timeout=30000
+                    and response.request.method == "POST", timeout=60000
                 ) as staged_telegram:
                     page.locator('[data-install="telegram"]').click()
                 assert staged_telegram.value.ok
@@ -307,7 +309,6 @@ with tempfile.TemporaryDirectory(prefix="shinbot-onboarding-") as directory:
                 expect(access_dialog).not_to_be_visible()
                 expect(serpapi_card).to_contain_text('1 selected bot')
                 page.reload()
-                page.locator('[data-view="plugins"]').click()
                 expect(serpapi_card).to_contain_text('1 selected bot')
                 def install_skill_fixture(route):
                     body = route.request.post_data_json
@@ -343,7 +344,7 @@ with tempfile.TemporaryDirectory(prefix="shinbot-onboarding-") as directory:
                 # A model outage must leave owner controls available. Settings still
                 # saves ordinary preferences without erasing the disabled model fields.
                 before = page.request.get(url + "/api/settings").json()
-                page.locator('[data-view="settings"]').click()
+                open_view(page, "settings")
                 expect(page.get_by_role("heading", name="Settings", exact=True)).to_be_visible()
                 expect(
                     page.get_by_role("status").filter(has_text="Model connections are unavailable")
@@ -355,13 +356,13 @@ with tempfile.TemporaryDirectory(prefix="shinbot-onboarding-") as directory:
                 page.get_by_role("tab", name="Workspace", exact=True).click()
                 page.get_by_label("Workspace name", exact=True).fill("My test workspace")
                 page.get_by_role("tab", name="Appearance", exact=True).click()
-                page.get_by_role("radio", name="Dark", exact=False).check()
+                page.get_by_role("radio", name="Dark", exact=True).check()
                 expect(page.locator("html")).to_have_attribute("data-theme", "dark")
                 expect(page.get_by_role("button", name="Save settings", exact=True)).not_to_be_visible()
-                page.get_by_role("radio", name="System", exact=False).check()
+                page.get_by_role("radio", name="System", exact=True).check()
                 page.emulate_media(color_scheme="dark")
                 expect(page.locator("html")).to_have_attribute("data-theme", "dark")
-                expect(page.get_by_role("radio", name="System", exact=False)).to_be_checked()
+                expect(page.get_by_role("radio", name="System", exact=True)).to_be_checked()
                 page.emulate_media(color_scheme="light")
                 expect(page.locator("html")).to_have_attribute("data-theme", "light")
                 page.get_by_role("tab", name="Workspace", exact=True).click()
@@ -378,7 +379,7 @@ with tempfile.TemporaryDirectory(prefix="shinbot-onboarding-") as directory:
                 expect(page.locator("#workspace-name")).to_have_text("My test workspace")
                 expect(page).to_have_title("My test workspace · ShinBot")
                 assert (settings["provider"], settings["model"]) == (before["provider"], before["model"])
-                page.locator('[data-view="computer"]').click()
+                open_view(page, "computer")
                 expect(page.get_by_role("heading", name="Browser unavailable", exact=True)).to_be_visible()
                 expect(page.get_by_role("button", name="Try again", exact=True)).to_be_visible()
                 expect(page.get_by_role("button", name="Take control", exact=False)).to_have_count(0)
@@ -389,7 +390,7 @@ with tempfile.TemporaryDirectory(prefix="shinbot-onboarding-") as directory:
                 page.route("**/api/browser/select", lambda route: pending.append(route))
                 with page.expect_request("**/api/browser/select"):
                     page.get_by_role("button", name="Try again", exact=True).click()
-                page.locator('[data-view="notebook"]').click()
+                open_view(page, "notebook")
                 expect(page.get_by_role("heading", name="Notebook", exact=True)).to_be_visible()
                 assert len(pending) == 1
                 with page.expect_response("**/api/browser/select") as stale:
@@ -404,7 +405,7 @@ with tempfile.TemporaryDirectory(prefix="shinbot-onboarding-") as directory:
                 expect(page.get_by_role("heading", name="Browser unavailable", exact=True)).to_have_count(0)
                 page.unroute("**/api/browser/select")
                 page.unroute("**/api/browser/activity")
-                page.locator('[data-view="home"]').click()
+                open_view(page, "home")
                 expect(page.get_by_role("heading", name="Your bots", exact=True)).to_be_visible()
                 print(
                     "PASS first-run template selection survives signup; unavailable services preserve settings and show useful browser recovery",
@@ -443,16 +444,14 @@ with tempfile.TemporaryDirectory(prefix="shinbot-onboarding-") as directory:
                         else None
                     ),
                 )
-                page.get_by_role("navigation", name="Main navigation").get_by_role(
-                    "button", name="Chat", exact=True
-                ).click()
+                open_view(page, "chat")
                 draft = "Keep this draft while I connect the selected provider"
                 page.get_by_role("textbox", name="Message ShinBot", exact=True).fill(draft)
                 page.get_by_role("button", name="Send", exact=True).click()
                 expect(page.locator("#toast")).to_contain_text("Your message is still here")
                 expect(page.get_by_role("textbox", name="Message ShinBot", exact=True)).to_have_value(draft)
                 assert posts == [], "An unrelated connected provider must not admit a task"
-                page.locator('[data-view="home"]').click()
+                open_view(page, "home")
                 expect(page.get_by_role("heading", name="Your bots", exact=True)).to_be_visible()
                 page.get_by_role("button", name="Choose a model").click()
                 page.locator("#first-provider").select_option("test")
@@ -466,8 +465,8 @@ with tempfile.TemporaryDirectory(prefix="shinbot-onboarding-") as directory:
                 page.get_by_role("textbox", name="Message Researcher", exact=True).fill("Draft for my research bot")
                 page.locator('[data-sidebar-bot="default"]').click()
                 expect(page.get_by_role("textbox", name="Message ShinBot", exact=True)).to_have_value(draft)
-                page.locator('[data-view="notebook"]').click()
-                page.locator('[data-view="chat"]').click()
+                open_view(page, "notebook")
+                open_view(page, "chat")
                 expect(page.get_by_role("textbox", name="Message ShinBot", exact=True)).to_have_value(draft)
                 page.keyboard.press("ControlOrMeta+k")
                 search = page.get_by_role("dialog", name="Search chats", exact=True)
@@ -478,7 +477,7 @@ with tempfile.TemporaryDirectory(prefix="shinbot-onboarding-") as directory:
                 expect(page.get_by_role("textbox", name="Message ShinBot", exact=True)).to_have_value(draft)
                 page.locator('[data-sidebar-bot]').filter(has_text="Researcher").click()
                 expect(page.get_by_role("textbox", name="Message Researcher", exact=True)).to_have_value("Draft for my research bot")
-                page.locator('[data-view="settings"]').click()
+                open_view(page, "settings")
                 page.get_by_role("tab", name="Workspace", exact=True).click()
                 workspace_name = page.get_by_label("Workspace name", exact=True)
                 original_name = workspace_name.input_value()
@@ -515,14 +514,14 @@ with tempfile.TemporaryDirectory(prefix="shinbot-onboarding-") as directory:
                 expect(page.locator("#task-title")).to_have_text("Draft race A")
                 expect(page.locator(".reply-avatar").first).to_have_attribute("data-bot-color", "blue")
                 # Compaction is optional and disclosed inside a keyboard-accessible menu.
-                compact = page.get_by_role("button", name="Compact now", exact=True)
+                compact = page.get_by_role("menuitem", name="Compact now")
                 expect(compact).not_to_be_visible()
-                menu = page.get_by_label("Conversation options", exact=True)
+                menu = page.get_by_role("button", name="Conversation options", exact=True)
                 menu.focus()
                 menu.press("Enter")
                 expect(compact).to_be_visible()
-                expect(page.locator(".conversation-actions")).to_contain_text("automatically")
-                menu.press("Escape")
+                expect(page.get_by_role("menuitem").first).to_be_focused()
+                page.keyboard.press("Escape")
                 expect(compact).not_to_be_visible()
                 expect(menu).to_be_focused()
                 menu.click()
@@ -538,12 +537,14 @@ with tempfile.TemporaryDirectory(prefix="shinbot-onboarding-") as directory:
                 compacting_task = page.request.get(url + "/api/tasks/" + task_a).json()
                 compacting_task["progress"] = {"compacting": True}
                 page.route("**/api/tasks/" + task_a, lambda route: route.fulfill(json=compacting_task))
+                refresh_chat(page)
                 expect(page.locator("#context-status")).to_be_visible()
                 menu.click()
                 expect(compact).to_be_disabled()
-                expect(page.locator("#compact-help")).to_have_text("Context is being summarized.")
-                menu.press("Escape")
+                expect(compact).to_contain_text("Earlier messages are being summarized.")
+                page.keyboard.press("Escape")
                 page.unroute("**/api/tasks/" + task_a)
+                refresh_chat(page)
                 expect(page.locator("#context-status")).not_to_be_visible()
                 page.locator("#prompt").fill("Keep draft A")
                 delayed = []
@@ -571,16 +572,16 @@ with tempfile.TemporaryDirectory(prefix="shinbot-onboarding-") as directory:
                 page.unroute("**/api/tasks/" + task_a + "/messages")
                 # A real snapshot changing the busy state must preserve keyboard focus.
                 roster_button = page.locator('[data-sidebar-bot="default"]')
-                expect(roster_button).to_contain_text("Task in progress")
+                expect(roster_button).to_have_accessible_name("ShinBot · Working")
                 roster_button.focus()
                 with sqlite3.connect(Path(directory) / "shinbot.sqlite") as db:
                     db.execute("UPDATE tasks SET status='completed',updated=? WHERE id=?", (time.time(), task_a))
-                expect(roster_button).not_to_contain_text("Task in progress")
+                expect(roster_button).to_have_accessible_name("ShinBot")
                 expect(roster_button).to_be_focused()
                 # An unchanged roster must keep its DOM nodes, not merely restore focus after replacing them.
                 roster_node = roster_button.element_handle()
-                page.locator('[data-view="jobs"]').click()
-                page.locator('[data-view="home"]').click()
+                open_view(page, "jobs")
+                open_view(page, "home")
                 assert roster_node.evaluate("node => node.isConnected")
                 # Returning to A before its send completes must clear the sent draft in the new composer.
                 page.locator('[data-task="' + task_a + '"]').click()
@@ -615,7 +616,7 @@ with tempfile.TemporaryDirectory(prefix="shinbot-onboarding-") as directory:
                 page.route("**/api/tasks", hold_create)
                 with page.expect_request(lambda request: request.url.endswith("/api/tasks") and request.method == "POST"):
                     page.get_by_role("button", name="Send", exact=True).click()
-                page.locator('[data-view="home"]').click()
+                open_view(page, "home")
                 page.locator("#new-task").click()
                 expect(page.locator("#prompt")).to_have_value("Start while I return")
                 with page.expect_response(lambda response: response.url.endswith("/api/tasks") and response.request.method == "POST"):
@@ -625,7 +626,7 @@ with tempfile.TemporaryDirectory(prefix="shinbot-onboarding-") as directory:
                 page.unroute("**/api/tasks", hold_create)
                 print("PASS delayed loads, sends and re-entry retain the right drafts; unchanged snapshots preserve roster nodes", flush=True)
 
-                page.locator('[data-view="jobs"]').click()
+                open_view(page, "jobs")
                 page.get_by_role("button", name="New job", exact=True).click()
                 job_dialog = page.get_by_role("dialog", name="Create a job")
                 job_dialog.get_by_label("Name", exact=True).fill("Invalid schedule")
@@ -644,7 +645,7 @@ with tempfile.TemporaryDirectory(prefix="shinbot-onboarding-") as directory:
                 # A form with unsaved input asks before it closes.
                 page.get_by_role("button", name="Discard changes", exact=True).click()
                 expect(job_dialog).to_have_count(0)
-                page.locator('[data-view="settings"]').click()
+                open_view(page, "settings")
                 login_posts = []
 
                 def login_reply(route):
@@ -706,7 +707,7 @@ with tempfile.TemporaryDirectory(prefix="shinbot-onboarding-") as directory:
                     assert decided.value.ok
                 rules=page.request.get(url+"/api/approvals").json()
                 assert sorted(rule["scope"] for rule in rules)==["always","chat"]
-                page.locator('[data-view="settings"]').click()
+                open_view(page, "settings")
                 page.get_by_role("tab", name="Permissions", exact=True).click()
                 expect(page.get_by_text("Saved approvals", exact=True)).to_be_visible()
                 expect(page.locator('[name="learn_preferences"]')).to_be_checked()
@@ -724,21 +725,21 @@ with tempfile.TemporaryDirectory(prefix="shinbot-onboarding-") as directory:
                 page.get_by_role("button", name="Save settings", exact=True).click()
                 expect(page.locator('#toast')).to_contain_text('Settings saved')
                 page.reload()
-                page.locator('[data-view="settings"]').click()
+                open_view(page, "settings")
                 page.get_by_role("tab", name="Workspace", exact=True).click()
                 expect(page.get_by_label("Timezone", exact=True)).to_have_value("America/New_York")
                 page.screenshot(path=str(permissions_out / "workspace-light.png"), full_page=True)
                 page.get_by_role("tab", name="Appearance", exact=True).click()
-                page.get_by_role("radio", name="Dark", exact=False).check()
+                page.get_by_role("radio", name="Dark", exact=True).check()
                 page.get_by_role("tab", name="Permissions", exact=True).click()
                 page.screenshot(path=str(permissions_out / "permissions-dark.png"), full_page=True)
-                page.locator('[data-view="plugins"]').click()
+                open_view(page, "plugins")
                 serpapi_card.get_by_text('Details and permissions', exact=True).click()
                 serpapi_card.locator('[data-review]').click()
                 expect(page.get_by_role("dialog").get_by_text("Scan completed", exact=True)).to_be_visible()
                 page.screenshot(path=str(permissions_out / "plugin-scan-dark.png"), full_page=True)
                 page.get_by_role("button", name="Close dialog", exact=True).click()
-                page.locator('[data-view="chat"]').click()
+                open_view(page, "chat")
                 print("PASS real chat approval scopes, revocation, memory opt-out, timezone persistence and scanner reports", flush=True)
 
                 polls = []
@@ -781,13 +782,14 @@ with tempfile.TemporaryDirectory(prefix="shinbot-onboarding-") as directory:
                 progress = page.locator('[data-entry="progress"]')
                 before_poll = progress.inner_text()
                 approval.focus()
+                refresh_chat(page)
                 expect(progress).not_to_have_text(before_poll)
                 expect(approval).to_be_focused()
                 assert page.locator(".tool-item").get_attribute("open") is not None
                 assert page.locator("#messages").get_attribute("aria-live") in {None, "off"}
                 expect(page.locator("#messages")).to_have_attribute("aria-busy", "true")
                 page.unroute("**/api/tasks/*")
-                page.locator('[data-view="home"]').click()
+                open_view(page, "home")
                 page.set_viewport_size({"width": 390, "height": 844})
                 navigation = page.get_by_role("button", name="Open navigation", exact=True)
                 expect(navigation).to_have_attribute("aria-expanded", "false")

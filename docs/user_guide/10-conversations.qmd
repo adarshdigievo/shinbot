@@ -5,9 +5,17 @@ execute:
   enabled: false
 ---
 
-A conversation belongs to a bot. Open an existing conversation from Recent chats or choose **New chat** to start another. Ask for an outcome, provide relevant context, and say which actions you want to review first.
+A conversation belongs to a bot. Open an existing one from the sidebar or choose **New chat** to start another. Ask for an outcome, provide relevant context, and say which actions you want to review first.
+
+Chats that wait for you are listed first, then pinned and recent ones. Choose a bot above the list to see only its chats. The **…** menu on a chat renames, pins, archives or deletes it.
+
+## Attach files
+
+Choose the paperclip, or drop or paste files into the message box. They are saved in the bots' workspace, so a bot can open them with its tools. Files stay with your draft until you send it.
 
 ## Queue messages or steer the current task
+
+A bot works on one chat at a time, because its chats share files and a browser. A second chat with the same bot starts when the first one finishes; other bots can work meanwhile.
 
 Messages sent while a bot is working wait above the message box. ShinBot processes them one at a time, in order. Each prompt enters the conversation when processing starts, followed by its response. The queue survives refreshes and service restarts.
 
@@ -21,7 +29,7 @@ Use the controls below the message box to choose a connected model and its think
 
 ## Watch work and approve actions
 
-ShinBot keeps responses and activity traces in conversation order. The approval control applies to the current chat:
+Replies appear as they are written. Finished steps fold into one line, such as **Worked through 3 steps**; open it to see each action and its result. The approval control applies to the current chat:
 
 - **Auto** is the default. Routine navigation, page reading and recognized search controls proceed without repeated prompts. Destructive or unclear actions ask for a decision. Browser checks inspect the live element and its form, link and control metadata, then recheck before execution. These checks are conservative rules, not a guarantee that an arbitrary website is safe. Addresses on your own network or on the server itself, such as `192.168.1.1`, `localhost` or a cloud metadata address, also ask first; once you approve one, the bot can keep working on that site. To skip the question for a site you trust, list it in [`SHINBOT_BROWSER_TRUSTED_HOSTS`](../reference/configuration.html).
 - **Ask** requests approval before commands and browser actions. Eligible saved permissions still apply. Actions that need a separate decision in Auto, such as writing a file or running a command that changes something, need one here too.

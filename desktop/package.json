@@ -1,0 +1,48 @@
+{
+  "name": "shinbot-desktop",
+  "productName": "ShinBot",
+  "version": "0.1.0-alpha.2",
+  "description": "Your personal assistant, on your own computer",
+  "private": true,
+  "type": "module",
+  "main": "src/main.js",
+  "shinbot": {
+    "appId": "dev.shinbot.desktop",
+    "releases": "https://api.github.com/repos/adarshdigievo/shinbot/releases",
+    "downloads": "https://github.com/adarshdigievo/shinbot/releases/download",
+    "sparkleKey": ""
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.mjs",
+    "stage": "node scripts/stage-backend.mjs",
+    "build": "electron-builder --config electron-builder.config.mjs --publish never",
+    "test:app": "node test/e2e/run.mjs",
+    "test:update": "node --test test/e2e/update.mjs"
+  },
+  "license": "MIT",
+  "homepage": "https://adarshdigievo.github.io/shinbot/",
+  "author": {
+    "name": "ShinBot",
+    "email": "noreply@github.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/adarshdigievo/shinbot.git"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11",
+    "semver": "7.8.6"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "electron-sparkle-updater": "0.5.3",
+    "playwright-core": "1.66.1"
+  },
+  "overrides": {
+    "electron-updater": {
+      "semver": "7.8.6"
+    }
+  }
+}

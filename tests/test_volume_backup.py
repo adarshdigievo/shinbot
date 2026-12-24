@@ -7,9 +7,12 @@ import sys
 import tarfile
 
 import pytest
+from platform_support import private
 
 from shinbot import volume_admin
 from shinbot.services.common import EXPIRED, RETAINED, Journal
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="Volume backups run inside the Linux image")
 
 
 @pytest.fixture
@@ -54,7 +57,7 @@ def test_backup_leaves_out_pipes_and_sockets_and_says_so(volumes, tmp_path, caps
     assert not {"workspace/pipe", "browser-data/agent.sock"} & names
     printed = capsys.readouterr().out
     assert "Left out 2" in printed and "workspace/pipe" in printed and "browser-data/agent.sock" in printed
-    assert target.stat().st_mode & 0o777 == 0o600
+    assert private(target)
 
 
 def test_entry_limit_guards_foreign_archives_and_not_this_installations_own(volumes, tmp_path, monkeypatch):
@@ -80,7 +83,10 @@ def test_validation_names_the_file_and_the_command_reports_it_without_a_tracebac
         member = tarfile.TarInfo("workspace/theirs")
         member.uid = member.gid = 501
         archive.addfile(member)
-    with tarfile.open(source) as archive, pytest.raises(ValueError, match="workspace/theirs belongs to user 501"):
+    with (
+        tarfile.open(source) as archive,
+        pytest.raises(ValueError, match="workspace/theirs belongs to user 501"),
+    ):
         volume_admin.validate_archive(archive)
     result = subprocess.run(
         [sys.executable, "-m", "shinbot.volume_admin", "restore", str(source)], capture_output=True, text=True

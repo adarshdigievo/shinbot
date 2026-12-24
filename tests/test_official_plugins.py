@@ -8,7 +8,9 @@ from pathlib import Path
 
 import httpx
 import pytest
+from platform_support import private
 
+from shinbot import compat
 from shinbot.plugins import OFFICIAL, Plugins, validate_package
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -186,7 +188,7 @@ def test_plugin_configuration_is_private_persistent_and_scoped(owner, applicatio
     assert owner.put(path, json={"PATH": "/wrong"}).status_code == 400
     stored = core.plugins.vault.path("plugin:github:official")
     assert b"private-test-token" not in stored.read_bytes()
-    assert stored.stat().st_mode & 0o777 == 0o600
+    assert private(stored)
     restarted = Plugins(core.db, core.config.data / "plugins")
     assert restarted.configuration("github", "1.0.0", environment=True) == values
     assert owner.put(path, json={"SHINBOT_PLUGIN_GITHUB_REPOSITORIES": "example/other"}).status_code == 200
@@ -236,7 +238,12 @@ def test_official_packages_ship_and_bundled_catalog_updates(application):
 def test_real_mcp_worker_validates_github_manifest_and_missing_credentials(tmp_path):
     manifest = json.loads((GITHUB / "shinbot-plugin.json").read_text())
     payload = {"operation": "mcp", "directory": str(GITHUB), "manifest": manifest}
-    environment = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "PYTHONDONTWRITEBYTECODE": "1"}
+    environment = {
+        **compat.system_environment(),
+        "PATH": os.environ["PATH"],
+        "HOME": str(tmp_path),
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
 
     def run(data):
         result = subprocess.run(

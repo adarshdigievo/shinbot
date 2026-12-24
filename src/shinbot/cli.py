@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 import httpx
 import typer
 
-from . import __version__, maintenance
+from . import __version__, compat, maintenance
 from .native import app as native_app
 
 app = typer.Typer(
@@ -60,7 +60,7 @@ def home():
 def client():
     file = home() / "client.json"
     return (
-        json.loads(file.read_text())
+        json.loads(file.read_text("utf-8"))
         if file.exists()
         else {"url": deployment().get("SHINBOT_ORIGIN", "http://localhost:8765")}
     )
@@ -72,7 +72,7 @@ def deployment():
         return {}
     return dict(
         line.split("=", 1)
-        for line in file.read_text().splitlines()
+        for line in file.read_text("utf-8").splitlines()
         if "=" in line and not line.startswith("#")
     )
 
@@ -86,11 +86,7 @@ def write_private(file, value):
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, file)
-        directory = os.open(file.parent, os.O_RDONLY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        compat.sync_directory(file.parent)
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
@@ -369,7 +365,15 @@ def reset_password(native: bool = False):
         )
     else:
         result = compose(
-            "exec", "-T", "control", "python", "-c", RESET_PASSWORD, capture=True, check=False, input=password + "\n"
+            "exec",
+            "-T",
+            "control",
+            "python",
+            "-c",
+            RESET_PASSWORD,
+            capture=True,
+            check=False,
+            input=password + "\n",
         )
     if result.returncode == 3:
         raise typer.BadParameter(result.stdout.strip())
@@ -494,7 +498,7 @@ def plugin_access(plugin: str, bot: list[str] = typer.Option(None), shared: bool
 @plugins_app.command("connect-mcp")
 def connect_mcp(source: Path, bot: str = ""):
     """Connect from a JSON file containing id, name, version and server configuration."""
-    payload = json.loads(source.read_text())
+    payload = json.loads(source.read_text("utf-8"))
     if bot:
         payload["access"] = {"mode": "bots", "bots": [bot]}
     result = request("/api/plugins/mcp/connect", "POST", payload)
@@ -524,7 +528,7 @@ def import_skill(source: Path, license: str, bot: str = ""):
             if size > 350000 or len(files) >= 90:
                 raise typer.BadParameter("Skill exceeds the 350 KB or 90-file import limit.")
             try:
-                files[path.relative_to(source).as_posix()] = path.read_text()
+                files[path.relative_to(source).as_posix()] = path.read_text("utf-8")
             except UnicodeDecodeError:
                 raise typer.BadParameter(
                     "This skill contains binary files. Import a text-only skill package; binary assets are not supported yet."
@@ -549,8 +553,8 @@ def plugin_list():
 @plugins_app.command("install")
 def plugin_install(source: Path):
     """Validate and stage a local plugin directory."""
-    manifest = json.loads((source / "shinbot-plugin.json").read_text())
-    files = {name: (source / name).read_text() for name in ["shinbot-plugin.json", *manifest["files"]]}
+    manifest = json.loads((source / "shinbot-plugin.json").read_text("utf-8"))
+    files = {name: (source / name).read_text("utf-8") for name in ["shinbot-plugin.json", *manifest["files"]]}
     result = request("/api/plugins/stage", "POST", {"files": files})
     typer.echo(f"Staged {result['id']} {result['version']}. Activate it after reviewing its permissions.")
 
@@ -655,9 +659,9 @@ def volume_operation(operation, file, configuration=None, trusted=False):
         "--network",
         "none",
         "-e",
-        f"SHINBOT_BACKUP_UID={os.getuid()}",
+        f"SHINBOT_BACKUP_UID={os.getuid() if not compat.WINDOWS else 0}",
         "-e",
-        f"SHINBOT_BACKUP_GID={os.getgid()}",
+        f"SHINBOT_BACKUP_GID={os.getgid() if not compat.WINDOWS else 0}",
         # This installation's own archives may hold more files than one from elsewhere.
         *(["-e", "SHINBOT_BACKUP_TRUSTED=1"] if trusted else []),
     ]
@@ -854,7 +858,7 @@ def bot_import(template: Path):
     result = request(
         "/api/templates/install",
         "POST",
-        {"template": json.loads(template.read_text()), "request_id": secrets.token_hex(16)},
+        {"template": json.loads(template.read_text("utf-8")), "request_id": secrets.token_hex(16)},
     )
     typer.echo(json.dumps(result, indent=2))
 

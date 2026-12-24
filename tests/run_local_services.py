@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 import httpx
+from journey import launch_browser, open_view
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -290,7 +291,7 @@ with tempfile.TemporaryDirectory(prefix="shinbot-local-") as temporary:
         recovered = next(r for r in checked(c.get("/api/board")) if r["id"] == card["id"])
         assert recovered["runs"] == 2 and recovered["status"] == "review"
         with sync_playwright() as p:
-            browser = p.chromium.launch()
+            browser = launch_browser(p)
             context = browser.new_context(viewport={"width": 1512, "height": 1000}, color_scheme="light")
             page = context.new_page()
             errors = []
@@ -298,7 +299,7 @@ with tempfile.TemporaryDirectory(prefix="shinbot-local-") as temporary:
             page.goto(urls["control"])
             page.get_by_label("Password", exact=True).fill(password)
             page.get_by_role("button", name="Sign in", exact=True).click()
-            page.locator('[data-view="plugins"]').click()
+            open_view(page, "plugins")
             expect(page.get_by_role("heading", name="Plugins", exact=True)).to_be_visible()
             page.screenshot(path=str(OUT / "plugins-light.png"), full_page=True)
             learned_card = page.locator(f'[data-plugin-card="{learned["id"]}@{learned["version"]}"]')
@@ -315,7 +316,7 @@ with tempfile.TemporaryDirectory(prefix="shinbot-local-") as temporary:
             page.emulate_media(color_scheme="dark")
             page.screenshot(path=str(OUT / "plugins-dark.png"), full_page=True)
             page.emulate_media(color_scheme="light")
-            page.locator('[data-view="board"]').click()
+            open_view(page, "board")
             expect(page.get_by_role("heading", name="Board", exact=True)).to_be_visible()
             page.get_by_role("button", name="New card", exact=True).click()
             page.get_by_label("Title", exact=True).fill("Plan the week")

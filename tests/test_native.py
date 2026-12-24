@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -100,7 +101,10 @@ def test_native_supervises_services_with_scoped_credentials(native_config, monke
     monkeypatch.setattr(native.time, "sleep", interrupt)
     with pytest.raises(KeyboardInterrupt):
         native.supervise()
-    assert [process.args[-1] if "node" in process.args[0] else process.args[3] for process in launched] == [
+    assert [
+        Path(process.args[-1]).as_posix() if "node" in process.args[0] else process.args[3]
+        for process in launched
+    ] == [
         "/test/runtime/dist/server.js",
         "shinbot.services.computer:app",
         "shinbot.services.browser:app",

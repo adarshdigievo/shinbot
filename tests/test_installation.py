@@ -1,5 +1,7 @@
 """Upgrade behavior that must preserve owner choices and saved data."""
 
+from platform_support import private
+
 from shinbot.bots import OFFICIAL_TEMPLATES, Bots
 
 
@@ -139,7 +141,7 @@ def test_interrupted_settings_replace_keeps_previous_credentials(monkeypatch, tm
     with pytest.raises(OSError):
         cli.write_private(saved, "SHINBOT_SERVICE_TOKEN=replacement-token\n")
     assert saved.read_bytes() == before
-    assert saved.stat().st_mode & 0o777 == 0o600
+    assert private(saved)
     assert list(tmp_path.iterdir()) == [saved]
 
 

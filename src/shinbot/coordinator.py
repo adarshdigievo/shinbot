@@ -7,6 +7,7 @@ import traceback
 import httpx
 
 from .channels import enqueue
+from .errors import NotFound
 
 log = logging.getLogger(__name__)
 
@@ -167,8 +168,12 @@ class Coordinator:
                 )
                 if status < 500 or stuck:
                     try:
-                        error = exc.response.json().get("error", "Runtime rejected this request.")
-                    except ValueError:
+                        answer = exc.response.json()
+                        # The runtime says "error"; the Computer and Browser services say "detail".
+                        error = answer.get("error") or answer.get("detail")
+                    except (ValueError, AttributeError):
+                        error = None
+                    if not isinstance(error, str) or not error:
                         error = "Runtime rejected this request."
                     if stuck:
                         error = "The runtime kept failing on this request. Send it again; if it repeats, check the runtime logs."
@@ -194,7 +199,9 @@ class Coordinator:
                 )
 
         # Let every message finish its step before reporting a failure; nothing keeps running detached.
-        results = await asyncio.gather(*(process_one(row) for row in [*polls, *dispatch]), return_exceptions=True)
+        results = await asyncio.gather(
+            *(process_one(row) for row in [*polls, *dispatch]), return_exceptions=True
+        )
         for failure in results:
             if isinstance(failure, BaseException):
                 raise failure
@@ -251,6 +258,21 @@ class Coordinator:
                     with db.transaction() as sql:
                         self.settle_task_status(sql, row["task_id"], "failed", reason)
                     return
+                try:
+                    content = await self.core.message_content(row)
+                except (NotFound, OSError) as exc:
+                    reason = (
+                        str(exc)
+                        if isinstance(exc, NotFound)
+                        else "An attached file is missing. Attach it again."
+                    )
+                    db.execute(
+                        "UPDATE messages SET status='failed',error=?,finished=? WHERE id=?",
+                        (reason, time.time(), row["id"]),
+                    )
+                    with db.transaction() as sql:
+                        self.settle_task_status(sql, row["task_id"], "failed", reason)
+                    return
                 result = await self.request(
                     "POST",
                     "/v1/submit",
@@ -258,7 +280,7 @@ class Coordinator:
                         "taskId": row["task_id"],
                         "requestId": row["request_id"],
                         "mode": row["mode"],
-                        "content": json.loads(row["payload"])["content"],
+                        **content,
                         "provider": row["provider"],
                         "model": row["model"],
                         "thinkingLevel": row["thinking_level"],

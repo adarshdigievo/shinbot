@@ -179,6 +179,11 @@ async def test_published_skills_cli_installs_files_without_running_scripts(runne
         "npx skills add x --global",
         "npx skills add x ; touch /tmp/no",
         "npx skills add --help",
+        "npx skills add //127.0.0.1/share/x",
+        r"npx skills add '\\127.0.0.1\share\x'",
+        "npx skills add C:/Users/me/x",
+        "npx skills add FILE:///etc",
+        "npx skills add 'EXT::sh -c x'",
     ],
 )
 def test_skills_command_rejects_unsupported_execution(command):
@@ -343,6 +348,20 @@ async def test_agent_extension_management_respects_scope_and_mandatory_mcp_appro
         action(core, task, "install", id="github", version="1.0.0", marketplace="official"), task
     )
     assert core.plugins.access("github") == {"mode": "bots", "bots": [a]}
+
+
+async def test_the_bot_is_told_which_screen_a_plugin_opens(application, monkeypatch):
+    core = application.state.core
+    task = task_row(core, "default")
+
+    async def activate(*_):
+        pass
+
+    monkeypatch.setattr(core, "activate", activate)
+    # The board's screen does not carry the plugin's name.
+    for plugin, screen in (("kanban", "Board, under Tools in the sidebar"), ("notes-kit", None)):
+        opened = await core.perform(action(core, task, "activate", id=plugin, version="1.0.0"), task)
+        assert opened["activated"] and opened.get("screen") == screen
 
 
 def test_standard_yaml_frontmatter_and_full_length_skill_names():

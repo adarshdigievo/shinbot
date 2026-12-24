@@ -22,8 +22,7 @@ def checkout(tmp_path):
         "pyproject.toml",
         "uv.lock",
         "src/shinbot/__init__.py",
-        "runtime/package.json",
-        "runtime/package-lock.json",
+        *release.NODE_FILES,
         *release.COMPOSE_FILES,
     ):
         destination = tmp_path / name
@@ -37,15 +36,46 @@ def checkout(tmp_path):
 
 def test_release_identity_and_prerelease_must_agree(checkout):
     version, prerelease = release.check(checkout)
-    assert release.check(checkout, "v" + version, prerelease) == (version, prerelease)
+    tag = "v" + release.runtime_version(version)
+    assert release.check(checkout, tag, prerelease) == (version, prerelease)
     with pytest.raises(ValueError, match="Release tag"):
         release.check(checkout, "v9.9.9", prerelease)
     with pytest.raises(ValueError, match="prerelease flag"):
-        release.check(checkout, "v" + version, not prerelease)
+        release.check(checkout, tag, not prerelease)
 
 
 @pytest.mark.parametrize(
-    "filename", ["deploy/compose.release.yaml", "runtime/package.json", "src/shinbot/__init__.py"]
+    ("version", "tag"),
+    [
+        ("0.1.0a3", "v0.1.0-alpha.3"),
+        ("0.2.0b1", "v0.2.0-beta.1"),
+        ("1.0.0rc2", "v1.0.0-rc.2"),
+        ("1.0.0", "v1.0.0"),
+    ],
+)
+def test_tags_use_the_form_that_desktop_updaters_compare(checkout, version, tag):
+    old, _ = release.check(checkout)
+    release.set_version(version, checkout)
+    lock = checkout / "uv.lock"
+    lock.write_text(
+        lock.read_text().replace(
+            f'name = "shinbot"\nversion = "{old}"', f'name = "shinbot"\nversion = "{version}"'
+        )
+    )
+    assert release.check(checkout, tag)[0] == version
+    if tag != "v" + version:
+        with pytest.raises(ValueError, match="Release tag"):
+            release.check(checkout, "v" + version)
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "deploy/compose.release.yaml",
+        "runtime/package.json",
+        "desktop/package.json",
+        "src/shinbot/__init__.py",
+    ],
 )
 def test_mismatched_installer_components_block_release(checkout, filename):
     version, _ = release.check(checkout)
@@ -67,9 +97,10 @@ def test_version_update_requires_a_fresh_lock_and_updates_every_image(checkout):
             f'name = "shinbot"\nversion = "{old_version}"', 'name = "shinbot"\nversion = "0.2.0rc2"'
         )
     )
-    assert release.check(checkout, "v0.2.0rc2", True) == ("0.2.0rc2", True)
-    runtime = json.loads((checkout / "runtime/package-lock.json").read_text())
-    assert runtime["packages"][""]["version"] == "0.2.0-rc.2"
+    assert release.check(checkout, "v0.2.0-rc.2", True) == ("0.2.0rc2", True)
+    for name in ("runtime", "desktop"):
+        package = json.loads((checkout / name / "package-lock.json").read_text())
+        assert package["packages"][""]["version"] == package["version"] == "0.2.0-rc.2"
 
 
 @pytest.mark.parametrize("version", ["v1.2.3", "1.2", "01.2.3", "1.2.3+local", "1.2.3;echo"])

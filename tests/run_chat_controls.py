@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import uvicorn
+from journey import launch_browser
 from playwright.sync_api import expect, sync_playwright
 
 from shinbot.app import create_app
@@ -57,7 +58,7 @@ def main():
         thread.start()
         try:
             with sync_playwright() as playwright:
-                browser = playwright.chromium.launch()
+                browser = launch_browser(playwright)
                 context = browser.new_context(viewport={"width": 1440, "height": 1000})
                 context.add_cookies([{"name": "shinbot_session", "value": session, "url": origin}])
                 page = context.new_page()

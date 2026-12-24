@@ -1,5 +1,6 @@
 import asyncio
 import json
+import sys
 from unittest.mock import AsyncMock
 
 import pytest
@@ -205,6 +206,7 @@ def test_desktop_launcher_rejects_non_web_targets(url):
         validate_url(url)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="The Linux desktop container uses a Unix socket")
 def test_desktop_launcher_sends_literal_url_without_a_shell():
     import socket
     import tempfile

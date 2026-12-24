@@ -2,6 +2,8 @@ import hashlib
 import json
 import time
 
+from .approvals import describe_action
+from .attachments import upload_view
 from .chat_options import ChatOptions
 from .db import packed, uid
 from .errors import Conflict, NotFound
@@ -14,9 +16,10 @@ UNKNOWN_BUDGET_ERROR = (
 
 
 class Tasks:
-    def __init__(self, db, plugins, bots=None):
+    def __init__(self, db, plugins, bots=None, uploads=None):
         self.db, self.plugins = db, plugins
         self.bots = bots
+        self.uploads = uploads
 
     def search(self, query="", bot_id=None, offset=0, limit=30):
         query = query.strip()
@@ -27,7 +30,7 @@ class Tasks:
             "(json_extract(m.payload,'$.content') LIKE ? ESCAPE '\\' OR m.answer LIKE ? ESCAPE '\\') "
             "ORDER BY m.created DESC,m.id DESC LIMIT 1) AS message_id "
             "FROM tasks t LEFT JOIN bots b ON b.id=t.bot_id "
-            "WHERE (? IS NULL OR t.bot_id=?) AND "
+            "WHERE (? IS NULL OR t.bot_id=?) AND "  # Archived chats stay searchable.
             "(t.title LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM messages m WHERE m.task_id=t.id AND "
             "(json_extract(m.payload,'$.content') LIKE ? ESCAPE '\\' OR m.answer LIKE ? ESCAPE '\\'))) "
             "ORDER BY (t.title LIKE ? ESCAPE '\\') DESC,t.updated DESC,t.id DESC LIMIT ? OFFSET ?",
@@ -57,6 +60,7 @@ class Tasks:
         model=None,
         bot_id="default",
         options=None,
+        uploads=(),
     ):
         if not prompt.strip() or len(prompt) > 20000:
             raise ValueError("Enter a message of 1–20,000 characters.")
@@ -116,7 +120,7 @@ class Tasks:
                     key,
                 ),
             )
-            self._message(db, key, prompt, uid())
+            self._message(db, key, prompt, uid(), uploads=uploads)
 
         if connection is not None:
             insert(connection)
@@ -125,8 +129,8 @@ class Tasks:
                 insert(db)
         return {"id": key, "title": values[1], "status": "queued"}
 
-    def create_request(self, prompt, request_id, bot_id="default", options=None):
-        request = {"content": prompt, "bot_id": bot_id}
+    def create_request(self, prompt, request_id, bot_id="default", options=None, uploads=()):
+        request = {"content": prompt, "bot_id": bot_id, **({"uploads": list(uploads)} if uploads else {})}
         if options:
             request["options"] = options
         digest = hashlib.sha256(packed(request).encode()).hexdigest()
@@ -138,12 +142,18 @@ class Tasks:
                 return dict(
                     db.execute("SELECT id,title,status FROM tasks WHERE id=?", (prior["task_id"],)).fetchone()
                 )
-            task = self.create(prompt, connection=db, bot_id=bot_id, options=options)
+            task = self.create(prompt, connection=db, bot_id=bot_id, options=options, uploads=uploads)
             db.execute("INSERT INTO task_requests VALUES (?,?,?)", (request_id, digest, task["id"]))
             return task
 
-    def _message(self, db, task_id, prompt, request_id, mode="queue"):
-        payload = packed({"content": prompt, **({"mode": mode} if mode != "queue" else {})})
+    def _message(self, db, task_id, prompt, request_id, mode="queue", uploads=()):
+        payload = packed(
+            {
+                "content": prompt,
+                **({"mode": mode} if mode != "queue" else {}),
+                **({"uploads": list(uploads)} if uploads else {}),
+            }
+        )
         digest = hashlib.sha256(payload.encode()).hexdigest()
         prior = db.execute(
             "SELECT * FROM messages WHERE task_id=? AND request_id=?", (task_id, request_id)
@@ -157,9 +167,11 @@ class Tasks:
             "INSERT INTO messages(id,task_id,request_id,payload,hash,status,created,mode) VALUES (?,?,?,?,?,'queued',?,?)",
             (key, task_id, request_id, payload, digest, time.time(), mode),
         )
+        if uploads:
+            self.uploads.claim(db, list(uploads), task_id, key)
         return {"id": key, "status": "queued", "request_id": request_id}
 
-    def message(self, task_id, prompt, request_id, mode="queue"):
+    def message(self, task_id, prompt, request_id, mode="queue", uploads=()):
         if not prompt.strip() or len(prompt) > 20000 or not request_id or len(request_id) > 128:
             raise ValueError("Invalid message or request ID.")
         if mode not in {"queue", "steer"}:
@@ -180,7 +192,7 @@ class Tasks:
                     raise ValueError(
                         "This worktree is archived or unavailable. Start another task from Projects."
                     )
-            result = self._message(db, task_id, prompt, request_id, mode)
+            result = self._message(db, task_id, prompt, request_id, mode, uploads)
             if result["status"] == "queued":
                 db.execute(
                     "UPDATE tasks SET status='queued',updated=? WHERE id=? AND status IN ('completed','failed')",
@@ -222,8 +234,15 @@ class Tasks:
             "SELECT * FROM events WHERE task_id=? AND kind IN ('completed','failed') ORDER BY created,id",
             (task_id,),
         )
+        files = {}
+        for row in self.db.all(
+            "SELECT * FROM uploads WHERE task_id=? AND message_id IS NOT NULL ORDER BY created,rowid",
+            (task_id,),
+        ):
+            files.setdefault(row["message_id"], []).append(upload_view(row))
         for message in task["messages"]:
             message["content"] = json.loads(message.pop("payload"))["content"]
+            message["uploads"] = files.get(message["id"], [])
             if not message["finished"] and (message["answer"] or message["error"]):
                 title = (message["answer"] or "")[:200] or message["error"] or message["status"]
                 event = next(
@@ -258,6 +277,7 @@ class Tasks:
             )
             if review:
                 action["approval"] = review
+            action["description"] = describe_action(action["tool"], json.loads(action["args"]))
             if action["result"]:
                 action["result"] = packed(without_images(json.loads(action["result"])))
         task["board_cards"] = []
@@ -279,6 +299,88 @@ class Tasks:
             if event["kind"] in {"error", "failed"} and event["title"] == LEGACY_BUDGET_ERROR:
                 event["title"] = UNKNOWN_BUDGET_ERROR
         return task
+
+    def organize(self, task_id, title=None, pinned=None, archived=None):
+        values = {}
+        if title is not None:
+            if not title.strip() or len(title) > 160:
+                raise ValueError("Give the chat a name of 1–160 characters.")
+            values["title"] = title.strip()
+        if pinned is not None:
+            values["pinned"] = int(pinned)
+        if archived is not None:
+            values["archived"] = int(archived)
+        if not values:
+            raise ValueError("Choose what to change about this chat.")
+        # Organizing a chat is not activity in it, so its place in the list stays.
+        if not self.db.execute(
+            "UPDATE tasks SET " + ",".join(f"{key}=?" for key in values) + " WHERE id=?",
+            (*values.values(), task_id),
+        ):
+            raise NotFound("Task not found.")
+        return self.db.one("SELECT id,title,pinned,archived FROM tasks WHERE id=?", (task_id,))
+
+    def retry(self, task_id, request_id):
+        """Send the last message again as a new turn."""
+        prior = self.db.one(
+            "SELECT id,status,request_id FROM messages WHERE task_id=? AND request_id=?",
+            (task_id, request_id),
+        )
+        if prior:
+            return prior
+        row = self.db.one(
+            "SELECT * FROM messages WHERE task_id=? ORDER BY created DESC,rowid DESC LIMIT 1", (task_id,)
+        )
+        if not row:
+            raise NotFound("Task not found.")
+        if row["status"] in {"queued", "dispatching", "running"}:
+            raise Conflict("Wait for this reply to finish before trying again.")
+        payload = json.loads(row["payload"])
+        return self.message(
+            task_id, payload["content"], request_id, uploads=self.uploads.copy(payload.get("uploads", []))
+        )
+
+    def delete(self, task_id):
+        with self.db.transaction() as sql:
+            task = sql.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+            if not task:
+                raise NotFound("Task not found.")
+            if task["status"] not in TERMINAL:
+                raise Conflict("Stop this chat before deleting it.")
+            if sql.execute(
+                "SELECT 1 FROM actions WHERE task_id=? AND status IN ('executing','retrying')", (task_id,)
+            ).fetchone():
+                raise Conflict("An action in this chat is still finishing. Try again in a moment.")
+            if sql.execute(
+                "SELECT 1 FROM project_workspaces WHERE state<>'archived' AND (task_id=? OR parent_task_id=?)",
+                (task_id, task_id),
+            ).fetchone():
+                raise Conflict("Archive this chat's worktree in Projects first, so its changes are not lost.")
+            digests = {
+                row["digest"]
+                for table in ("attachments", "uploads")
+                for row in sql.execute(f"SELECT digest FROM {table} WHERE task_id=?", (task_id,)).fetchall()
+            }
+            of_action = "action_id IN (SELECT id FROM actions WHERE task_id=?)"
+            of_message = "message_id IN (SELECT id FROM messages WHERE task_id=?)"
+            for table, where in (
+                ("attachments", "task_id=?"),
+                ("uploads", "task_id=?"),
+                ("action_reviews", of_action),
+                ("action_retries", of_action),
+                ("submission_budgets", of_message),
+                ("actions", "task_id=?"),
+                ("messages", "task_id=?"),
+                ("events", "task_id=?"),
+                ("approval_rules", "scope='chat' AND task_id=?"),
+                ("task_requests", "task_id=?"),
+                ("channel_chats", "task_id=?"),
+                ("learning_proposals", "task_id=?"),
+                ("tasks", "id=?"),
+            ):
+                sql.execute(f"DELETE FROM {table} WHERE {where}", (task_id,))
+        for digest in digests:
+            self.uploads.files.release(self.db, digest)
 
     def options(self, task_id, values):
         values = ChatOptions.model_validate(values).model_dump(exclude_none=True)
