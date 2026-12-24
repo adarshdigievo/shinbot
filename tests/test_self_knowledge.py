@@ -120,7 +120,7 @@ async def test_authoring_guide_produces_executable_mcp_and_activation_is_approve
 async def test_help_and_updates_tools_are_read_only_and_cannot_apply_updates(application):
     core = application.state.core
     task = core.tasks.create("How do I update?")
-    for topic in ["overview", "bots", "approvals", "storage", "updates"]:
+    for topic in ["overview", "bots", "interface", "approvals", "storage", "updates"]:
         result, _ = await invoke(core, task, "shinbot_help", {"topic": topic})
         assert result["status"] == "completed"
     result, _ = await invoke(core, task, "updates", {"operation": "status"})
@@ -267,7 +267,7 @@ async def test_stage_reads_tested_package_from_computer_without_running_it(
     directory.mkdir(parents=True)
     files = help_topic("plugins")["example_files"]
     for name, content in files.items():
-        (directory / name).write_text(content)
+        (directory / name).write_bytes(content.encode())
     monkeypatch.setattr(computer, "ROOT", root)
     calls = []
 

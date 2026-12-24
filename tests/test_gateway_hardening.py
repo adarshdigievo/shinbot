@@ -186,10 +186,12 @@ def test_stop_leaves_finished_chats_alone_and_unknown_tasks_are_not_found(owner,
     assert owner.post(f"/api/tasks/{task}/messages", json=followup).status_code == 200
     assert owner.post(f"/api/tasks/{task}/cancel", json={}).json() == {"cancelled": True}
     assert core.db.one("SELECT status FROM tasks WHERE id=?", (task,))["status"] == "cancelled"
-    stopped = owner.post(f"/api/tasks/{task}/messages", json={"content": "again", "request_id": "later"})
-    assert stopped.status_code == 409 and "was stopped. Start a new one" in stopped.json()["detail"]
     # Repeating Stop retries the service cancellation without changing anything else.
     assert owner.post(f"/api/tasks/{task}/cancel", json={}).json() == {"cancelled": True}
+    # Once everything has ended, the owner can carry on in the same chat.
+    resumed = owner.post(f"/api/tasks/{task}/messages", json={"content": "again", "request_id": "later"})
+    assert resumed.status_code == 200
+    assert core.db.one("SELECT status FROM tasks WHERE id=?", (task,))["status"] == "queued"
 
 
 # 4. Coordinator.

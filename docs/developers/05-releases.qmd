@@ -42,14 +42,31 @@ Restrict the `dockerhub` environment to `v*` tags. Store the token only in that 
 
 The Docker owner is **adarshd96**; the GitHub owner is **adarshdigievo**. Build caches live in the separate public repository `adarshd96/shinbot-buildcache`. The Docker Hub metadata workflow creates that repository when needed and publishes its overview.
 
+### Desktop app
+
+The installers need no account and no paid certificate. macOS updates are checked with a signature of our own through [Sparkle](https://sparkle-project.org), so create one key pair before the first desktop release:
+
+```sh
+cd desktop
+npm ci
+node scripts/sparkle.mjs keys sparkle-private-key.txt
+gh secret set SPARKLE_ED_PRIVATE_KEY < sparkle-private-key.txt
+gh variable set SPARKLE_ED_PUBLIC_KEY --body PUBLIC_KEY
+```
+
+The first command prints the public key. Keep the private key in a password manager and delete the file. An installed app accepts updates only from the key it was built with; if the key is lost, everyone on a Mac has to download the next version by hand. Without the keys a release still works, and Macs link to the new version instead of installing it.
+
+Leave GitHub's **immutable releases** off. The workflow adds the installers after the release is published.
+
 ## What runs
 
 | Workflow | Trigger | Result |
 | --- | --- | --- |
-| `ci.yml` | Pull request, push to `main`, manual run, release caller | Python checks on Linux and macOS; runtime tests; browser journeys; wheel checks; isolated container integration |
+| `ci.yml` | Pull request, push to `main`, manual run, release caller | Python checks on Linux, macOS and Windows; runtime tests; browser journeys; wheel checks; isolated container integration |
+| `desktop.yml` | Pull request that changes `desktop/`, manual run, release caller | Builds the desktop app on Windows, macOS and Linux, then starts it and checks it; installers for a release |
 | `site-build.yml` | Called by Website checks or Release | Great Docs build, landing-page assembly and rendered-link checks |
 | `pages.yml` | Pull request, push to `main`, manual run | Validates the site without deploying it |
-| `release.yml` | Published GitHub Release or manual retry on a release tag | Checks the tag and versions; runs CI and site checks; publishes images, then PyPI, then the website and documentation |
+| `release.yml` | Published GitHub Release or manual retry on a release tag | Checks the tag and versions; runs CI and site checks; publishes images, then PyPI, then the desktop installers, website and documentation |
 | `dockerhub.yml` | Called after release publishing, or manually on an allowed tag | Syncs Docker Hub descriptions and overviews; optional cache migration and cleanup |
 
 Actions use reviewed commit pins; the actionlint container uses a verified image digest. Python and runtime lockfiles are checked in. Documentation dependencies are isolated in the `docs` dependency group.
@@ -64,9 +81,19 @@ uv lock
 uv run python scripts/release.py check
 ```
 
-The helper updates the Python package, TypeScript package and lock root, both Compose files and the integration fixture's image tag. `uv lock` refreshes the Python lock metadata. It accepts stable versions such as `0.1.0` and prereleases such as `0.1.0a2`, `0.1.0b1` and `0.1.0rc1`.
+The helper updates the Python package, the runtime and desktop packages with their lock files, both Compose files and the integration fixture's image tag. `uv lock` refreshes the Python lock metadata. It accepts stable versions such as `0.1.0` and prereleases such as `0.1.0a2`, `0.1.0b1` and `0.1.0rc1`.
 
-Review dependency/license changes, run CI and the site build, then commit the version change. Create a tag such as `v0.1.0a2` at that commit and publish a GitHub Release for it. Set GitHub's **prerelease** flag for `a`, `b` and `rc` versions. The release check rejects a mismatched flag or tag.
+The list of AI models is part of the agent library, so refresh that library first or the release ships without the newest models. Its packages share one version:
+
+```sh
+cd runtime
+npm install --save-exact @earendil-works/{chord,pi-ai,pi-durable,pi-mcp,pi-schema}@latest
+npm run build && npm test
+```
+
+Read its changelog for breaking changes. A newer library can upgrade the chat database so that older ShinBot versions no longer open it; say so in the release notes.
+
+Review dependency/license changes, run CI and the site build, then commit the version change. Create a tag at that commit and publish a GitHub Release for it. The tag uses the form that npm and the desktop updater compare: `v0.1.0-alpha.2` for `0.1.0a2`, `v0.1.0-rc.1` for `0.1.0rc1`, and `v0.1.0` for a stable version. `scripts/release.py check` prints it as `semver`. PyPI and Docker keep the short form. Set GitHub's **prerelease** flag for `a`, `b` and `rc` versions. The release check rejects a mismatched flag or tag.
 
 ## Published artifacts
 
@@ -90,6 +117,8 @@ The **Docker Hub metadata** workflow can also run on a tag permitted by the `doc
 
 After PyPI publishing, a serialized promotion job checks the current latest release before updating `latest-control`, `latest-runtime`, `latest-computer`, `latest-browser` and `latest-desktop`. Prereleases keep versioned tags. The launcher uses the exact image set bundled with its package, never the mutable `latest-*` aliases.
 
+The release page also gets the desktop installers: `.exe` for Windows, `.dmg` and `.zip` for Apple silicon, and `.AppImage`, `.deb` and `.rpm` for Linux on x64 and ARM. The files that announce an update (`latest*.yml`, `appcast-*.xml`) are uploaded last, so an installed app never sees a version whose installer is missing.
+
 PyPI publishing waits for all image builds and pushes, so a newly installable package has its matching containers. Package attestations are produced by the PyPI publishing action.
 
 ## Handle a failed release
@@ -99,7 +128,7 @@ Inspect the failed job before retrying. A failed matrix can leave some versioned
 For a publishing-only retry after CI has passed, select the existing release tag and explicitly skip the repeated CI jobs:
 
 ```sh
-gh workflow run release.yml --ref v0.1.0a2 -f skip_checks=true
+gh workflow run release.yml --ref v0.1.0-alpha.2 -f skip_checks=true
 ```
 
 This still validates the release identity and dependency advisories, builds and checks the site and distributions, and publishes the service images. Normal releases and manual runs without `skip_checks` run the full CI suite.

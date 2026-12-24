@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 import uvicorn
+from journey import open_view
 from playwright.sync_api import expect, sync_playwright
 
 from shinbot.app import create_app
@@ -98,7 +99,7 @@ def main():
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.emulate_media(reduced_motion="reduce")
                 page.goto(origin)
-                expect(page.locator("#new-bot")).to_be_visible()
+                expect(page.locator("#new-task")).to_be_visible()
                 page.locator("#notifications-toggle").click()
                 enable = page.locator("#notifications-menu [data-browser-notifications-toggle]")
                 expect(enable).to_have_text("Enable notifications")
@@ -221,7 +222,7 @@ def main():
                     core.db.one("SELECT status FROM actions WHERE id='review-action'")["status"] == "pending"
                 )
                 # Settings exposes the same saved browser preference.
-                page.locator('[data-view="settings"]').click()
+                open_view(page, "settings")
                 page.get_by_role("tab", name="Notifications", exact=True).click()
                 panel = page.locator("#notifications-panel")
                 expect(panel.locator("[data-browser-notifications-toggle]")).to_have_text(
@@ -261,7 +262,7 @@ def main():
                 )
                 blocked = denied.new_page()
                 blocked.goto(origin)
-                expect(blocked.locator("#new-bot")).to_be_visible()
+                expect(blocked.locator("#new-task")).to_be_visible()
                 blocked.locator("#notifications-toggle").click()
                 expect(blocked.locator("[data-browser-notifications-toggle]")).to_be_disabled()
                 expect(blocked.locator("[data-browser-notification-status]")).to_contain_text(

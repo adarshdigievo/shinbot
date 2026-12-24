@@ -1,4 +1,3 @@
-import fcntl
 import hashlib
 import json
 import os
@@ -6,7 +5,7 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 
-from shinbot import security
+from shinbot import compat, security
 from shinbot.app import create_app
 from shinbot.config import Config
 
@@ -36,7 +35,7 @@ def scan_each_artifact_once(tmp_path_factory):
         if path.exists():
             return json.loads(path.read_text())
         with path.with_suffix(".lock").open("w") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+            compat.lock(lock)
             if path.exists():
                 return json.loads(path.read_text())
             result = run(self, files)

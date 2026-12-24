@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
+from platform_support import private
 
 from shinbot import integrations
 from shinbot.core import Core
@@ -76,10 +77,10 @@ def test_secrets_encrypted_migration_scoping_and_missing_key(connected):
     assert Vault(core.config.data / "secrets").read("plugin:github:official") == values
     assert core.plugins.vault.read("plugin:github:untrusted") == {}
     for path in (core.config.data / "secrets").glob("*.vault"):
-        assert path.stat().st_mode & 0o777 == 0o600
+        assert private(path)
         assert b"legacy-secret" not in path.read_bytes()
         assert b"github-test-secret" not in path.read_bytes()
-    assert (core.config.data / "secrets/key").stat().st_mode & 0o777 == 0o600
+    assert private(core.config.data / "secrets/key")
     (core.config.data / "secrets/key").unlink()
     with pytest.raises(ValueError, match="key is missing"):
         core.plugins.vault.read("plugin:github:official")

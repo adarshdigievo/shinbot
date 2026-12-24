@@ -48,6 +48,15 @@ uv run --frozen python tests/run_onboarding.py
 
 On Linux, install browser system dependencies with `playwright install --with-deps chromium` where administrative access is available.
 
+Two journeys cover the interface end to end with a stand-in model. `run_interface.py` changes themes, layout and custom pages by chat and undoes them. `run_chat_live.py` checks streamed replies, attachments, search and the update settings of the desktop app:
+
+```sh
+uv run --frozen --extra computer --extra security python tests/run_interface.py
+uv run --frozen --extra computer --extra security python tests/run_chat_live.py
+```
+
+Set `SHINBOT_TEST_BROWSER=msedge` or `chrome` to run the journeys in an installed browser instead of Playwright's Chromium. This also works on Windows.
+
 ## Exercise services without Docker
 
 ```sh

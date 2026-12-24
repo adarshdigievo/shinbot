@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 import httpx
+from journey import launch_browser
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -203,7 +204,7 @@ def main():
                 assert len(checked(client.get("/api/tasks/" + task["id"]))["attachments"]) == 2
                 assert httpx.get(urls["control"] + csv["url"], trust_env=False).status_code == 401
                 with sync_playwright() as playwright:
-                    browser = playwright.chromium.launch()
+                    browser = launch_browser(playwright)
                     context = browser.new_context(
                         viewport={"width": 1440, "height": 1000}, color_scheme="dark"
                     )

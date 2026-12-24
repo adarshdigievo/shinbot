@@ -91,13 +91,16 @@ def skills_command(command):
     if (
         len(parts) < 4
         or parts[:1] != ["npx"]
-        or parts[1] not in {"skills", "skills@1.7.2"}
+        or parts[1] not in {"skills", "skills@1.11.0"}
         or parts[2] not in {"add", "install"}
     ):
         raise ValueError("Use npx skills add SOURCE --skill NAME. ShinBot runs its pinned Skills CLI.")
     source = parts[3]
     if source.startswith("-") or not source.strip() or len(source) > 2000:
         raise ValueError("Enter a skill repository or local path.")
+    # Even looking at a network share would send this computer's sign-in to whoever runs it.
+    if "\\" in source or re.match(r"//|~|[A-Za-z]:|file:", source, re.I) or "ext::" in source.casefold():
+        raise ValueError("Use a public repository or a folder in the workspace, such as ./my-skills.")
     names = []
     index = 4
     while index < len(parts):

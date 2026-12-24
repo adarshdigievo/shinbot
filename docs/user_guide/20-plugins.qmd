@@ -215,7 +215,7 @@ ShinBot can create, test and stage skills or plugins using its tools. Executable
 
 ## Add and share bot templates
 
-Templates save a bot's role, instructions, starter prompts, model choice and browser-sharing settings. Use Home to preview a template, import a bot or group, or export a setup you want to share.
+Templates save a bot's role, instructions, starter prompts, model choice and browser-sharing settings. Use **Bots** to preview a template, import a bot or group, or export a setup you want to share.
 
 See [Bots, groups and templates](bots-and-templates.html#start-from-a-template) for importing and sharing, and [Publish bot templates](../developers/templates.html) for the repository format and validation commands.
 

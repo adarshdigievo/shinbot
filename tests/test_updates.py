@@ -1,7 +1,9 @@
 import asyncio
 import json
+import os
 import subprocess
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -178,7 +180,7 @@ def test_uv_tool_upgrade_preserves_tool_and_binary_locations(monkeypatch, tmp_pa
     command, env = maintenance.launcher_upgrade("1.10.0")
     assert command[:4] == ["/usr/bin/uv", "tool", "install", "--force"]
     assert env["UV_TOOL_DIR"] == str(prefix.parent)
-    assert env["UV_TOOL_BIN_DIR"] == "/custom/bin"
+    assert Path(env["UV_TOOL_BIN_DIR"]) == Path("/custom/bin")
 
 
 def test_latest_upgrade_hands_off_to_fresh_pinned_launcher(monkeypatch, tmp_path):
@@ -268,7 +270,7 @@ def test_launcher_ignores_ambient_package_indexes(monkeypatch, tmp_path, uv):
         key in environment
         for key in ["UV_INDEX", "UV_EXTRA_INDEX_URL", "PIP_EXTRA_INDEX_URL", "UV_FIND_LINKS", "PYTHONPATH"]
     )
-    assert environment["PIP_CONFIG_FILE"] == "/dev/null"
+    assert environment["PIP_CONFIG_FILE"] == os.devnull
     assert "https://pypi.org/simple" in command
     if not uv:
         assert command[:4] == [sys.executable, "-I", "-m", "pip"] and "--isolated" in command

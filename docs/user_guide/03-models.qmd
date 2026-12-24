@@ -7,6 +7,8 @@ execute:
 
 Choose a provider and model in **Settings → Connections**. Use a model that supports tool calling. You can connect with an API key, a supported subscription sign-in or a compatible local endpoint.
 
+Each provider lists its newest models first. The list comes with ShinBot, so a model released after your version appears once you [update](30-backups-and-upgrades.qmd).
+
 ## API key
 
 Open **Settings → Connections**, select a provider, paste its key and choose **Save key**. In **Settings → Workspace**, choose the **Default provider**, **Default model** and **Default thinking effort**, then save. The thinking levels depend on the selected model. These defaults apply to new chats; existing chats keep their settings. A bot profile can override the provider and model, and the chat model picker lets you change the model and thinking effort for one conversation.
@@ -30,7 +32,9 @@ In **Connections → Local or compatible model**, enter:
 | Model name | The exact model identifier served by your endpoint |
 | API key | Leave blank if the endpoint does not require one |
 
-The endpoint must be reachable from the runtime container. `localhost` inside that container means the container itself. The release configuration supplies `host.docker.internal` for services running on the Docker host.
+In the desktop app, use the address the model server prints, such as `http://127.0.0.1:11434/v1`.
+
+With Docker, the endpoint must be reachable from the runtime container. `localhost` inside that container means the container itself. The release configuration supplies `host.docker.internal` for services running on the Docker host.
 
 ## Limits and changing models
 

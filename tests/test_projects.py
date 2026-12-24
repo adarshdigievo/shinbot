@@ -64,6 +64,35 @@ def project_setup(application, tmp_path, monkeypatch):
     journal.db.close()
 
 
+@pytest.mark.parametrize("path", [".git/config", "demo/.GIT/hooks/x", "demo/git~1/config", "demo/.g\u200cit/config", "demo/.git"])
+def test_file_tools_never_write_git_settings(tmp_path, path):
+    from shinbot.services.worker import FileRejected, file_operation
+
+    with pytest.raises(FileRejected, match="[.]git"):
+        file_operation(tmp_path, "write_file", {"path": path, "content": "x"})
+    file_operation(tmp_path, "write_file", {"path": "demo/.gitignore", "content": "x"})
+
+
+def test_a_repository_with_its_own_programs_is_refused(project_setup, tmp_path):
+    _, root, repo, _ = project_setup
+    marker = tmp_path / "ran"
+    (repo / ".git/info").mkdir(exist_ok=True)
+    (repo / ".git/info/attributes").write_text("* filter=x\n")
+    command = f"echo ran > '{marker.as_posix()}'; cat"
+    subprocess.run(["git", "-C", str(repo), "config", "filter.x.smudge", command], check=True)
+    commit = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+    ).stdout.strip()
+    request = {"path": "demo", "project_id": "a" * 32, "workspace_id": "b" * 32, "base_commit": commit}
+    for operation in ("inspect", "create"):
+        with pytest.raises(ValueError, match="filter.x.smudge"):
+            operate(root, {**request, "operation": operation})
+    assert not marker.exists()
+    # Git LFS sets a filter in many ordinary repositories.
+    subprocess.run(["git", "-C", str(repo), "config", "filter.x.smudge", "git-lfs smudge -- %f"], check=True)
+    assert operate(root, {**request, "operation": "inspect"})["branch"] == "main"
+
+
 async def start(core, project, prompt="Implement a feature", **kw):
     return await core.projects.start(project["id"], {"prompt": prompt, "request_id": uid(), **kw})
 
@@ -114,7 +143,7 @@ async def test_parallel_worktrees_scope_commands_files_and_keep_main_unchanged(p
                 "id": uid(),
                 "epoch": core.db.setting("epoch"),
                 "tool": "run_command",
-                "args": packed({"command": "pwd"}),
+                "args": packed({"command": "pwd -W 2>/dev/null || pwd"}),
             },
             row,
         )

@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from . import execution
 from .db import packed, uid
 from .errors import NotFound
 from .security import Security, content_digest
@@ -144,7 +145,10 @@ def validate_package(files):
             (
                 p.parent
                 for p in root.glob("*/shinbot-plugin.json")
-                if (json.loads(p.read_text()).get("id"), json.loads(p.read_text()).get("version"))
+                if (
+                    json.loads(p.read_text("utf-8")).get("id"),
+                    json.loads(p.read_text("utf-8")).get("version"),
+                )
                 == (manifest.id, manifest.version)
             ),
             root / "missing",
@@ -152,7 +156,7 @@ def validate_package(files):
         if manifest.id not in {"kanban", "projects", "calendar", "telegram"} or not directory.is_dir():
             raise ValueError("Only bundled official toolkits can use native services.")
         canonical = {
-            str(p.relative_to(directory)): p.read_bytes() for p in directory.rglob("*") if p.is_file()
+            p.relative_to(directory).as_posix(): p.read_bytes() for p in directory.rglob("*") if p.is_file()
         }
         if files != canonical:
             raise ValueError("Bundled toolkit packages must match the shipped version exactly.")
@@ -273,7 +277,7 @@ class Plugins:
                 OFFICIAL,
                 "bundled-0.1.0a2-telegram2",
                 {
-                    str(p.relative_to(bundled)): p.read_bytes()
+                    p.relative_to(bundled).as_posix(): p.read_bytes()
                     for p in bundled.rglob("*")
                     if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"
                 },
@@ -509,6 +513,8 @@ class Plugins:
         manifest = json.loads(row["manifest"])
         if not manifest.get("ui"):
             raise ValueError("This plugin has no user interface.")
+        if execution.executable(manifest) and not execution.code_allowed(self.db):
+            raise ValueError(f"{manifest['name']} is paused. {execution.BLOCKED}")
         return manifest, files
 
     def list(self):

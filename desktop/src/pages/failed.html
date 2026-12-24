@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="shinbot-titlebar" content="page">
+  <title>ShinBot did not start</title>
+  <link rel="stylesheet" href="pages.css"><script src="pages.js" type="module"></script>
+</head>
+<body>
+  <div class="drag"></div>
+  <main class="wide">
+    <img src="mascot.png" alt="">
+    <h1 id="title">ShinBot did not start</h1>
+    <p id="message" role="alert"></p>
+    <pre id="detail" tabindex="0" aria-label="End of the log" hidden></pre>
+    <p id="restore-note" hidden></p>
+    <div class="actions">
+      <button class="primary" data-action="retry">Try again</button>
+      <button data-action="restoreBackup" hidden>Restore backup</button>
+      <button data-action="openLogs">Open logs</button>
+      <button data-action="choose">Connect to a server</button>
+    </div>
+    <p class="error" id="error" role="alert"></p>
+  </main>
+</body>
+</html>

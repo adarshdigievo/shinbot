@@ -17,6 +17,7 @@ import { admissionError, answerError, errorReply, rejected, submissionError } fr
 import { coreExtension, pluginExtension } from './tools.js';
 import { durableRetry, modelIdleMs, TemporaryConnectionError, withConnectionRecovery } from './recovery.js';
 import { withConnectionDeadline } from './model-connection.js';
+import { newestFirst } from './model-order.js';
 
 const directory = process.env.SHINBOT_RUNTIME_DATA || '/data';
 const token = process.env.SHINBOT_SERVICE_TOKEN;
@@ -51,8 +52,10 @@ function registerCustom(item: any) {
 for (const item of await customModels.list()) registerCustom(item);
 if (process.env.SHINBOT_FIXTURE_URL) registerCustom({id:'custom-fixture',model:'fixture',baseUrl:process.env.SHINBOT_FIXTURE_URL,requiresKey:false});
 const registry = createRegistry();
+// Store the whole document now and then, so opening it does not replay every change ever made.
+const checkpointWhen = (_value:unknown,_changes:unknown,info:{deltasSinceBase:number}) => info.deltasSinceBase>=50;
 const mapping = defineDoc<{tasks: Record<string,{conversationId:number,maxTokens:number,instructionsHash?:string,lastRequest?:string}>,epoch:string,plugins:any[]}>({
-  kind:'shinbot.mapping', version:1,scope:'conversation',history:'latest',fork:'initial',initial:()=>({tasks:{},epoch:'',plugins:[]}) });
+  kind:'shinbot.mapping', version:1,scope:'conversation',history:'latest',fork:'initial',checkpointWhen,initial:()=>({tasks:{},epoch:'',plugins:[]}) });
 let epoch = '';
 let held = true;
 // Shutdown is not a hold: runs stay pending for the next start instead of being settled or aborted.
@@ -60,7 +63,7 @@ let closing = false;
 const shutdown = new AbortController();
 // The mapping document lists every task ever started; tool polls use this index instead of rereading it.
 const conversations = new Map<string,number>(), owners = new Map<number,string>(), waits = new Map<number,boolean>();
-const connection = defineDoc<{waiting:boolean}>({kind:'shinbot.connection',version:1,scope:'conversation',history:'latest',fork:'initial',initial:()=>({waiting:false})});
+const connection = defineDoc<{waiting:boolean}>({kind:'shinbot.connection',version:1,scope:'conversation',history:'latest',fork:'initial',checkpointWhen,initial:()=>({waiting:false})});
 async function call(route:string, payload:unknown, signal?:AbortSignal) {
   // These two internal POSTs are idempotent: actions retain their memoized IDs,
   // and admission records cumulative usage. Never apply this to arbitrary tools.
@@ -138,7 +141,8 @@ function remember(taskId:string,conversationId:number) {conversations.set(taskId
 for(const [taskId,item] of Object.entries(stored?.tasks || {})) remember(taskId,item.conversationId);
 for(const plugin of stored?.plugins || []) registry.install(pluginExtension(plugin,bridge));
 
-const server = Fastify({logger:false,bodyLimit:2_500_000});
+// Six images of up to 4 MB, as base64, plus the message and its instructions.
+const server = Fastify({logger:false,bodyLimit:35_000_000});
 server.addHook('onRequest',async(request,reply)=>{
   const given = Buffer.from(request.headers.authorization || '');
   const expected = Buffer.from(`Bearer ${token}`);
@@ -186,7 +190,9 @@ server.post('/v1/reconcile',async(request)=>{
 server.post('/v1/submit',async(request)=>{
   if(held) throw rejected('Recovery hold is active.',503);
   const body=request.body as any;
-  if(typeof body?.taskId!=='string' || typeof body.content!=='string' || body.content.length>20000 || !body.requestId || !Array.isArray(body.extensions)) throw rejected('Invalid submission.');
+  if(typeof body?.taskId!=='string' || typeof body.content!=='string' || body.content.length>30000 || !body.requestId || !Array.isArray(body.extensions)) throw rejected('Invalid submission.');
+  const images=body.images ?? [];
+  if(!Array.isArray(images) || images.length>6 || images.some((image:any)=>image?.type!=='image' || typeof image.data!=='string' || !/^image\/(png|jpeg|gif|webp)$/.test(image.mimeType))) throw rejected('Invalid image attachment.');
   if(body.mode!==undefined && !['queue','steer'].includes(body.mode)) throw rejected('Invalid message mode.');
   if(!models.getModel(body.provider,body.model)) throw rejected('This model is unavailable. Choose a connected model in chat, or manage connections in Settings.');
   if(body.thinkingLevel!==undefined && !['off','minimal','low','medium','high','xhigh','max'].includes(body.thinkingLevel)) throw rejected('Choose a supported thinking effort.');
@@ -211,7 +217,7 @@ server.post('/v1/submit',async(request)=>{
   },context);
   remember(body.taskId,mapped.conversationId);
   const conversation=(await harness.conversation(mapped.conversationId as any,context))!;
-  const submission=await conversation.submit({type:'input',content:body.content,requestId:body.requestId,whenBusy:body.mode==='steer'?'steer':'followUp'},context);
+  const submission=await conversation.submit({type:'input',content:images.length?[{type:'text',text:body.content},...images.map((image:any)=>({type:'image' as const,data:image.data,mimeType:image.mimeType}))]:body.content,requestId:body.requestId,whenBusy:body.mode==='steer'?'steer':'followUp'},context);
   const state=await submission.status(context);
   const input=state.entry===undefined?undefined:await root.commit(tx=>tx.entry(UserEntry,state.entry!),context);
   const started=input?.model?.find(message=>message.role==='user')?.timestamp;
@@ -249,10 +255,29 @@ server.get('/v1/tasks/:id/progress',async(request)=>{
   const live=await harness.snapshot(LiveDoc,conversation.id,context);
   return liveProgress(live);
 });
+// The reply as it is written. Each event replaces the state except `append`, which adds to its text.
+server.get('/v1/tasks/:id/stream',async(request,reply)=>{
+  const conversation=await conversationFor((request.params as any).id);
+  reply.hijack();
+  const output=reply.raw;
+  output.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-store'});
+  let text='', rest='', quiet=0;
+  while(!output.destroyed && !closing) {
+    const {text:current,...state}=liveProgress(await harness.snapshot(LiveDoc,conversation.id,context));
+    const signature=JSON.stringify(state);
+    if(current!==text || signature!==rest) {
+      const event=signature===rest && current.startsWith(text)?{append:current.slice(text.length)}:{...state,text:current};
+      output.write(`data: ${JSON.stringify(event)}\n\n`);
+      text=current;rest=signature;quiet=0;
+    } else if(++quiet>=100) {output.write(': alive\n\n');quiet=0;}
+    await new Promise(resolve=>setTimeout(resolve,state.phase==='idle'?400:100));
+  }
+  output.end();
+});
 server.get('/v1/tasks/:id/snapshot',async(request)=>{
   const conversation=await conversationFor((request.params as any).id);
-  const view=await conversation.viewState(context);
-  try {return JSON.parse(JSON.stringify(view.value));} finally {view.dispose();}
+  const view=await conversation.watch(context);
+  try {return JSON.parse(JSON.stringify(view.value));} finally {await view.stop();}
 });
 server.post('/v1/tasks/:id/abort',async(request)=>{
   const conversation=await conversationFor((request.params as any).id);
@@ -270,7 +295,7 @@ server.get('/v1/providers',async()=>{
   const saved=await credentials.list();
   return models.getProviders().map(p=>({id:p.id,name:p.name,configured:saved.some(s=>s.providerId===p.id)||credentialOptional.has(p.id)||!p.auth?.apiKey&&!p.auth?.oauth,
     oauth:!!p.auth?.oauth,oauthNote:p.id==='openai'?'Continue with ChatGPT uses this installation’s identity. Account eligibility and usage limits apply.':undefined,
-    models:models.getAllModels(p.id).filter(m=>(m as any).type===undefined || (m as any).type==='chat').map(m=>({id:m.id,name:m.name,thinkingLevels:getSupportedThinkingLevels(m as any)}))}));
+    models:models.getAllModels(p.id).filter(m=>(m as any).type===undefined || (m as any).type==='chat').sort(newestFirst).map(m=>({id:m.id,name:m.name,thinkingLevels:getSupportedThinkingLevels(m as any)}))}));
 });
 server.post('/v1/providers/key',async(request)=>{
   const {provider,key}=request.body as any;
@@ -323,6 +348,8 @@ server.post('/v1/login/respond',async(request)=>{
   return {ok:true};
 });
 async function close(){closing=true;shutdown.abort();login?.abort.abort();await harness.close(context);await server.close();await database.close();}
+// The desktop app closes our input to stop us. Its own crash closes it too.
+if(process.env.SHINBOT_STOP_ON_STDIN_CLOSE==='1') process.stdin.resume().once('end',()=>{void close().then(()=>process.exit(0));}).once('error',()=>process.exit(1));
 process.once('SIGTERM',()=>{void close().then(()=>process.exit(0));});
 process.once('SIGINT',()=>{void close().then(()=>process.exit(0));});
 await server.listen({port:Number(process.env.PORT||8081),host:process.env.HOST||'0.0.0.0'});

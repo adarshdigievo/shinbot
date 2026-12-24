@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from importlib.metadata import version
 from pathlib import Path
 
+from ..execution import desktop_app
+
 BACKENDS = {"chromium": "Chromium", "camoufox": "Camoufox", "agent-browser": "agent-browser"}
 AGENT_VERSION = "0.41.0"
 
@@ -38,13 +40,24 @@ def camoufox_executable():
     return launch_path(camoufox_path(download_if_missing=False))
 
 
+def installed_browser():
+    """A Chrome or Edge already on this computer, chosen by the desktop app."""
+    path = os.getenv("SHINBOT_BROWSER_EXECUTABLE")
+    return path if path and Path(path).is_file() else None
+
+
 def catalog(playwright):
-    chromium = Path(playwright.chromium.executable_path).is_file()
+    installed = installed_browser()
+    chromium = bool(installed) or Path(playwright.chromium.executable_path).is_file()
     cli_version = agent_version()
     rows = [
         {
             "id": "chromium",
-            "name": "Chromium",
+            "name": {"chrome": "Google Chrome", "msedge": "Microsoft Edge"}.get(
+                Path(installed).stem.lower(), "Installed browser"
+            )
+            if installed
+            else "Chromium",
             "ready": chromium,
             "setup": "python -m playwright install chromium",
         },
@@ -62,12 +75,15 @@ def catalog(playwright):
             "setup": f"npm install -g agent-browser@{AGENT_VERSION} && python -m playwright install chromium",
         },
     ]
+    if desktop_app():
+        return rows[:1]  # The desktop app ships no other browser and has no terminal to add one.
     try:
         rows[1]["version"] = version("camoufox")
         rows[1]["ready"] = bool(camoufox_executable())
     except Exception:
         pass
-    return rows
+    # agent-browser publishes no Windows build that ShinBot has tested.
+    return [row for row in rows if row["id"] != "agent-browser" or sys.platform != "win32"]
 
 
 def agent_version():
@@ -210,6 +226,8 @@ async def launch(playwright, backend, data, profile, headless):
         context = await AsyncNewBrowser(playwright, persistent_context=True, from_options=resolved)
         return context, None
     args = ["--disable-dev-shm-usage"]
+    if installed := installed_browser():
+        options["executable_path"] = installed
     if desktop:
         environment["SHINBOT_BROWSER_BINARY"] = playwright.chromium.executable_path
         options["executable_path"] = "/usr/local/bin/shinbot-desktop-browser"
@@ -225,9 +243,11 @@ async def launch(playwright, backend, data, profile, headless):
     if backend != "agent-browser":
         return context, None
     try:
-        port = int((directory / "DevToolsActivePort").read_text().splitlines()[0])
+        port = int((directory / "DevToolsActivePort").read_text("utf-8").splitlines()[0])
         config = data / "agent-browser.json"
-        config.write_text(json.dumps({"cdp": f"http://127.0.0.1:{port}", "idleTimeout": "5m"}) + "\n")
+        config.write_text(
+            json.dumps({"cdp": f"http://127.0.0.1:{port}", "idleTimeout": "5m"}) + "\n", "utf-8"
+        )
         driver = AgentBrowser(
             executable, f"http://127.0.0.1:{port}", config, "shinbot-" + uuid.uuid4().hex[:16]
         )

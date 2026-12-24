@@ -1,11 +1,11 @@
 """Git workspace operations, executed by the unprivileged Computer worker."""
 
-import fcntl
 import os
 import re
 import subprocess
 from pathlib import Path
 
+from .. import compat
 from .common import workspace_path
 
 
@@ -17,6 +17,10 @@ def git(directory, *arguments, timeout=30):
             "core.hooksPath=/dev/null",
             "-c",
             "core.fsmonitor=false",
+            "-c",
+            "safe.bareRepository=explicit",
+            "-c",
+            "protocol.ext.allow=never",
             "-c",
             "status.showUntrackedFiles=all",
             "-c",
@@ -30,6 +34,7 @@ def git(directory, *arguments, timeout=30):
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": os.devnull,
             "GIT_TERMINAL_PROMPT": "0",
+            "GIT_NO_LAZY_FETCH": "1",
         },
         capture_output=True,
         timeout=timeout,
@@ -40,6 +45,19 @@ def git(directory, *arguments, timeout=30):
     return result.stdout.decode(errors="replace")
 
 
+def refuse_filters(directory):
+    """A filter is a program that Git runs for every file it checks out or compares."""
+    for entry in git(directory, "config", "--includes", "--null", "--list").split("\0"):
+        key, _, value = entry.partition("\n")
+        if re.fullmatch(r"filter\..*\.(clean|smudge|process)", key, re.I | re.S) and not re.fullmatch(
+            r"git-lfs (clean|smudge|filter-process)( --skip)?( -- %f)?", value.strip()
+        ):
+            raise ValueError(
+                f"This repository's Git settings run a program of their own ({key}). "
+                "Remove that filter from the repository's config, or choose another repository."
+            )
+
+
 def repository(root, name):
     directory = workspace_path(root, name)
     if not directory.is_dir():
@@ -48,6 +66,7 @@ def repository(root, name):
     common = Path(git(directory, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()).resolve()
     if top != directory or not common.is_relative_to(root.resolve()):
         raise ValueError("Choose the root of a Git repository stored inside the Computer workspace.")
+    refuse_filters(directory)
     return directory
 
 
@@ -68,12 +87,12 @@ def operate(root, args):
         if not directory.is_dir():
             raise ValueError("Folder not found in the Computer workspace.")
         folders = [
-            {"name": p.name, "path": str(p.relative_to(root)), "repository": (p / ".git").exists()}
+            {"name": p.name, "path": p.relative_to(root).as_posix(), "repository": (p / ".git").exists()}
             for p in sorted(directory.iterdir())
             if not p.name.startswith(".") and p.is_dir() and not p.is_symlink()
         ][:200]
         return {
-            "path": str(directory.relative_to(root)),
+            "path": directory.relative_to(root).as_posix(),
             "folders": folders,
             "repository": (directory / ".git").exists(),
         }
@@ -82,7 +101,7 @@ def operate(root, args):
         if directory.is_relative_to(root / ".shinbot-worktrees"):
             raise ValueError("Choose the original repository, not a managed task worktree.")
         return {
-            "path": str(directory.relative_to(root)),
+            "path": directory.relative_to(root).as_posix(),
             "name": directory.name,
             "branch": git(directory, "branch", "--show-current").strip(),
             "commit": git(directory, "rev-parse", "--verify", "HEAD^{commit}").strip(),
@@ -94,12 +113,12 @@ def operate(root, args):
         parent = workspace.parent
         parent.mkdir(parents=True, exist_ok=True)
         with (parent / "operations.lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+            compat.lock(lock)
             archived = parent / (args["workspace_id"] + ".archived")
             prepared = parent / (args["workspace_id"] + ".ready")
             if operation == "archive":
                 if workspace.exists():
-                    repository(root, str(workspace.relative_to(root)))
+                    repository(root, workspace.relative_to(root).as_posix())
                     if git(workspace, "branch", "--show-current").strip() != branch:
                         raise ValueError("Workspace branch changed. Inspect it before archiving.")
                     flags = git(workspace, "ls-files", "-v", "-z").split("\0")
@@ -121,7 +140,7 @@ def operate(root, args):
             if not re.fullmatch(r"[a-f0-9]{40,64}", commit):
                 raise ValueError("Choose a resolved Git commit for the worktree.")
             if workspace.exists():
-                repository(root, str(workspace.relative_to(root)))
+                repository(root, workspace.relative_to(root).as_posix())
                 if git(workspace, "branch", "--show-current").strip() != branch:
                     raise ValueError("Workspace path is already used by another branch.")
             else:
@@ -145,12 +164,12 @@ def operate(root, args):
                     marker.write(commit)
                     marker.flush()
                     os.fsync(marker.fileno())
-            elif prepared.read_text() != commit:
+            elif prepared.read_text("utf-8") != commit:
                 raise ValueError("Worktree setup metadata changed. Inspect it before retrying.")
-            return {"path": str(workspace.relative_to(root)), "branch": branch, "base_commit": commit}
+            return {"path": workspace.relative_to(root).as_posix(), "branch": branch, "base_commit": commit}
     if not workspace.is_dir():
         raise ValueError("This worktree is missing. Check the Computer volume or restore a backup.")
-    repository(root, str(workspace.relative_to(root)))
+    repository(root, workspace.relative_to(root).as_posix())
     if operation == "changes":
         commit = args["base_commit"]
         if not re.fullmatch(r"[a-f0-9]{40,64}", commit):
@@ -162,10 +181,10 @@ def operate(root, args):
             "branch": git(workspace, "branch", "--show-current").strip(),
         }
     if operation in {"files", "read"}:
-        from .worker import file_operation
+        from .worker import file_operation, git_folder
 
         name = args.get("file", ".")
-        if ".git" in Path(name).parts:
+        if any(git_folder(part) for part in Path(name).parts):
             raise ValueError("Git internals are not shown in the file browser.")
         return file_operation(
             workspace, "list_files" if operation == "files" else "read_file", {"path": name}

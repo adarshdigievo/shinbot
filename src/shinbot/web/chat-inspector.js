@@ -1,4 +1,4 @@
-import {actionDescription, currentActivity} from './activity.js?v=20261028-workspace-2';
+import {actionDescription, currentActivity} from './activity.js?v=20261223-redesign-1';
 
 export function chatInspector({escape, icon, date, computer, openCard, openComputer}) {
   let task = null, panel = null, open = false, browser = null, error = '';

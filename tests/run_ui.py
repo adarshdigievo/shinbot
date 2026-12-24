@@ -5,6 +5,7 @@ import uuid
 from pathlib import Path
 
 from integration_support import HOME, STATE, URL, connect, fixture_settings, ready
+from journey import launch_browser, open_view
 from playwright.sync_api import expect, sync_playwright
 
 helper_name = "UI personal helper " + uuid.uuid4().hex[:6]
@@ -16,7 +17,7 @@ fixture_settings(client)
 client.close()
 secret = json.loads(STATE.read_text())
 with sync_playwright() as p:
-    browser = p.chromium.launch()
+    browser = launch_browser(p)
     context = browser.new_context(viewport={"width": 1440, "height": 1050})
     page = context.new_page()
     errors = []
@@ -47,6 +48,8 @@ with sync_playwright() as p:
     favicon = page.locator('link[rel="icon"]').get_attribute("href")
     assert page.request.get(URL + favicon).ok, "The packaged favicon must be served"
     page.screenshot(path=str(OUT / "home.png"), full_page=True)
+    open_view(page, "bots")
+    expect(page.locator(".bot-card").first).to_be_visible()
     before = page.locator(".bot-card").count()
     page.locator(".template-card").filter(
         has=page.get_by_role("heading", name="Research & writing team", exact=True)
@@ -73,13 +76,12 @@ with sync_playwright() as p:
     page.get_by_label("Browser sign-ins").select_option("group")
     page.get_by_role("button", name="Save profile", exact=True).click()
     expect(helper).to_contain_text("This group")
-    # Bot profiles are listed by default so switching bots needs no extra step.
-    expect(page.locator(".bot-roster")).to_have_attribute("open", "")
+    # Bots stay one click away on every screen.
     page.locator('[data-sidebar-bot="default"]').click()
     expect(page.get_by_role("heading", name="What can I help with?")).to_be_visible()
     page.screenshot(path=str(OUT / "chat.png"), full_page=True)
     for view in ["notebook", "jobs", "plugins", "settings", "computer"]:
-        page.locator('[data-view="' + view + '"]').click()
+        open_view(page, view)
         expect(page.locator("#page h1")).to_have_text(view.title())
         expect(page.get_by_text("Could not load this page", exact=True)).to_have_count(0)
         if view == "settings":
@@ -90,8 +92,8 @@ with sync_playwright() as p:
             learning.check()
             page.get_by_role("button", name="Save settings", exact=True).click()
             expect(page.locator("#toast")).to_have_text("Settings saved.")
-            page.locator('[data-view="notebook"]').click()
-            page.locator('[data-view="settings"]').click()
+            open_view(page, "notebook")
+            open_view(page, "settings")
             page.get_by_role("tab", name="Permissions", exact=True).click()
             expect(learning).to_be_checked()
             learning.uncheck()
@@ -120,5 +122,5 @@ with sync_playwright() as p:
     context.close()
     browser.close()
 print(
-    "PASS Home template install, profile create/edit/export, sign-in, six views, live VNC takeover, chat and mobile; no JS errors"
+    "PASS template install, profile create/edit/export, sign-in, six views, live VNC takeover, chat and mobile; no JS errors"
 )

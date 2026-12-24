@@ -5,6 +5,11 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import execution
+
+# Raise this when an older ShinBot could no longer read what this one saves.
+SCHEMA_VERSION = 1
+
 
 def uid():
     return uuid.uuid4().hex
@@ -15,6 +20,14 @@ def packed(value):
 
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS uploads(id TEXT PRIMARY KEY,task_id TEXT,message_id TEXT,digest TEXT NOT NULL,name TEXT NOT NULL,
+ mime_type TEXT NOT NULL,size INTEGER NOT NULL,preview INTEGER NOT NULL,created REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS uploads_message ON uploads(task_id,message_id);
+CREATE TABLE IF NOT EXISTS interface_revisions(id INTEGER PRIMARY KEY AUTOINCREMENT,parent INTEGER,summary TEXT NOT NULL,
+ state TEXT NOT NULL,task_id TEXT,created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS interface_files(digest TEXT PRIMARY KEY,content TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS interface_storage(page TEXT NOT NULL,key TEXT NOT NULL,value TEXT NOT NULL,updated REAL NOT NULL,PRIMARY KEY(page,key));
+CREATE TABLE IF NOT EXISTS interface_previous(page TEXT NOT NULL,key TEXT NOT NULL,value TEXT,updated REAL NOT NULL,PRIMARY KEY(page,key));
 CREATE TABLE IF NOT EXISTS attachments(id TEXT PRIMARY KEY,action_id TEXT NOT NULL UNIQUE REFERENCES actions(id),
  task_id TEXT NOT NULL REFERENCES tasks(id),digest TEXT NOT NULL,name TEXT NOT NULL,mime_type TEXT NOT NULL,
  size INTEGER NOT NULL,preview INTEGER NOT NULL,created REAL NOT NULL);
@@ -100,6 +113,10 @@ class Database:
     def __init__(self, path: Path):
         self.path = path
         with self.connect() as db:
+            if db.execute("PRAGMA user_version").fetchone()[0] > SCHEMA_VERSION:
+                raise RuntimeError(
+                    "This data was saved by a newer version of ShinBot. Update ShinBot, or restore a backup made with this version."
+                )
             db.executescript(SCHEMA)
             db.execute("BEGIN IMMEDIATE")
             db.execute(
@@ -123,6 +140,8 @@ class Database:
                     "bot_id": "TEXT NOT NULL DEFAULT 'default'",
                     "bot_profile": "TEXT NOT NULL DEFAULT '{}'",
                     "browser_id": "TEXT NOT NULL DEFAULT 'shared'",
+                    "pinned": "INTEGER NOT NULL DEFAULT 0",
+                    "archived": "INTEGER NOT NULL DEFAULT 0",
                 },
                 "schedules": {
                     "bot_id": "TEXT NOT NULL DEFAULT 'default'",
@@ -150,7 +169,8 @@ class Database:
                             "task_tokens": 0,
                             "computer_auto": False,
                             "browser_auto": False,
-                            "browser_backend": "camoufox",
+                            # The app uses the Chrome or Edge already installed; Camoufox is a separate download.
+                            "browser_backend": "chromium" if execution.desktop_app() else "camoufox",
                             "browser_close_on_finish": True,
                             "approval_mode": "auto",
                             "thinking_level": "off",
@@ -162,7 +182,7 @@ class Database:
                     ),
                 ),
             )
-
+            db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             db.commit()
 
     @contextmanager

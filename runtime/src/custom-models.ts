@@ -35,6 +35,7 @@ export class CustomModelStore {
         try { await handle.writeFile(JSON.stringify(values)); await handle.sync(); }
         finally { await handle.close(); }
         await fs.rename(temporary, this.filename);
+        if (process.platform === 'win32') return; // A directory handle cannot be flushed on Windows.
         const directory = await fs.open(path.dirname(this.filename), 'r');
         try { await directory.sync(); } finally { await directory.close(); }
       } finally { await fs.rm(temporary, { force: true }); }

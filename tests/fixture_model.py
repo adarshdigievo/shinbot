@@ -39,6 +39,45 @@ small{color:#647083}input{font:inherit;padding:10px;width:90%}</style></head><bo
     return StreamingResponse(content(), media_type="text/html")
 
 
+SPLIT = (
+    "<form><label>Bill <input type=number name=bill value=90></label> <button>Split by 3</button></form>"
+    "<p role=status></p><script>document.querySelector('form').onsubmit=event=>{event.preventDefault();"
+    "document.querySelector('p').textContent=event.target.bill.value/3+' each';};</script>"
+)
+HABITS = """<ul id="list"></ul><form><input name="item" required placeholder="Add a habit"> <button class="primary">Add</button></form>
+<script>
+const list=document.querySelector('#list');
+async function draw(){
+  const items=await shinbot.storage.get('items')||['Read 20 pages'];
+  list.replaceChildren(...items.map(text=>{const li=document.createElement('li');li.textContent=text;return li;}));
+}
+document.querySelector('form').onsubmit=async event=>{
+  event.preventDefault();
+  const items=await shinbot.storage.get('items')||['Read 20 pages'];
+  await shinbot.storage.set('items',[...items,event.target.item.value]);
+  event.target.reset();draw();
+};
+shinbot.on('data',draw);draw();
+</script>"""
+ANSWER = """The overnight train is the better choice for this trip.
+
+## Compared
+
+| | Night train | Morning flight |
+|---|---|---|
+| Door to door | 9 h, mostly asleep | 5 h 40 |
+| Price | 89 EUR | 142 EUR plus a bag |
+| Arrives | 08:12, city centre | 11:30, airport |
+
+It saves a hotel night and puts you in the centre **before your 10:00 meeting**. The flight only wins if you need to be home the evening before.
+
+1. Book the lower berth in a four-person cabin.
+2. Leave the office by 20:15.
+3. Keep the `REF-2291` confirmation for expenses.
+
+I can hold a seat until Friday if you tell me which name to use."""
+
+
 @app.get("/fixture-metrics")
 async def metrics():
     return {"model_requests": len(requests)}
@@ -159,6 +198,8 @@ async def completion(request: Request):
                     "url": os.getenv("SHINBOT_FIXTURE_ORIGIN", "http://fixture:8888") + "/cookie",
                 },
             )
+        elif "fixture-long-write" in content:
+            tool = ("write_file", {"path": "long-result.txt", "content": "line\n" * 5200 + "THE HIDDEN END"})
         elif "fixture-write" in content:
             tool = ("write_file", {"path": "fixture-result.txt", "content": "Persistent fixture result"})
         elif "fixture-preference" in content:
@@ -173,7 +214,12 @@ async def completion(request: Request):
         elif match := re.fullmatch(r"fixture-watch:([a-f0-9]{32})", content):
             tool = (
                 "browser",
-                {"operation": "goto", "url": "http://fixture:8888/watch-fixture/" + match.group(1)},
+                {
+                    "operation": "goto",
+                    "url": os.getenv("SHINBOT_FIXTURE_ORIGIN", "http://fixture:8888")
+                    + "/watch-fixture/"
+                    + match.group(1),
+                },
             )
         elif "fixture-browser" in content:
             tool = (
@@ -271,6 +317,43 @@ async def completion(request: Request):
         text = ""
     elif content == "fixture-truncated-answer":
         text, finish_reason = "The first incomplete step", "length"
+    # Interface changes: a theme and a page in one turn, or an answer long enough to watch being written.
+    turn = max((i for i, m in enumerate(messages) if m["role"] == "user"), default=0)
+    done = sum(m["role"] == "tool" for m in messages[turn + 1 :])
+    if "fixture-interface" in content:
+        steps = [
+            ("interface", {"operation": "read"}),
+            ("interface", {"operation": "theme", "theme": {"preset": "forest"}}),
+            (
+                "interface",
+                {
+                    "operation": "save_page",
+                    "page": {"id": "habits", "title": "Habits", "placement": "home", "html": HABITS},
+                },
+            ),
+        ]
+        tool = steps[done] if done < len(steps) else None
+        text = "ShinBot now has the Forest theme, and there is a habit tracker on Home."
+    if "fixture-markdown" in content:
+        steps = [
+            ("notes", {"operation": "search", "query": "trip"}),
+            ("memory", {"operation": "search", "query": "travel"}),
+            ("status", {}),
+        ]
+        tool = steps[done] if done < len(steps) else None
+        text = ANSWER
+    if "fixture-chat-card" in content:
+        page = {"id": "split", "title": "Split the bill", "placement": "chat", "html": SPLIT}
+        tool = ("interface", {"operation": "save_page", "page": page}) if not done else None
+        text = "Enter the bill below."
+    if "fixture-helper-here" in content:
+        page = {"id": "helper", "placement": "chat"}
+        tool = ("interface", {"operation": "save_page", "page": page}) if not done else None
+        text = "The helper is in this chat now."
+    if "fixture-page-data" in content:
+        change = {"operation": "set_data", "id": "helper", "key": "list", "value": "From a bot"}
+        tool = ("interface", change) if not done else None
+        text = "I updated the list on your page."
     if "fixture-memory-check" in content:
         text = (
             "Memory refreshed"
@@ -329,6 +412,8 @@ async def completion(request: Request):
         else:
             for offset in range(0, len(text), 40):
                 yield "data: " + json.dumps(frame({"content": text[offset : offset + 40]})) + "\n\n"
+                if "fixture-markdown" in content:
+                    await asyncio.sleep(0.15)
         final = frame({}, "tool_calls" if tool else finish_reason)
         final["usage"] = (
             {"prompt_tokens": 500, "completion_tokens": 100, "total_tokens": 600}

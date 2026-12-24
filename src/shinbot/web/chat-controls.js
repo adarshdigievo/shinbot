@@ -50,7 +50,6 @@ export function chatControls({root,api,selection,save,settings,escape,icon,toast
     panel.querySelector('.effort-endpoints').innerHTML=levels.length>1?`<span>${escape(effortName(levels[0]))}</span><span>${escape(effortName(levels.at(-1)))}</span>`:'';
     panel.querySelector('.effort-help').textContent=busy()?'Available after this reply.':levels.length<2?'This model has no adjustable thinking effort.':'Higher effort gives the model more time to think.';
     approval.value=approvalModes.some(([id])=>id===selected.approval_mode)?selected.approval_mode:'auto';approval.disabled=saving;
-    approval.style.width=`calc(${approval.selectedOptions[0].text.length}ch + 54px)`;
     approval.title=approvalModes.find(([id])=>id===approval.value)[2];
     // Full access is marked for as long as it is on, and its meaning is available without hover.
     approval.closest('label').classList.toggle('is-full',approval.value==='full');

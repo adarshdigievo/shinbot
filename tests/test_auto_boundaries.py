@@ -26,7 +26,6 @@ from shinbot.services.common import Journal
         "ls /workspace/projects",
         "cat /workspace/notes.txt",
         "echo done",
-        "git status",
     ],
 )
 def test_reads_inside_the_workspace_stay_unattended(command):
@@ -55,6 +54,7 @@ def test_reads_inside_the_workspace_stay_unattended(command):
         "wc --files0-from=/proc/1/environ",
         "ls -I/etc",
         "cat -- /data/browser/view-password",
+        "git status",  # Runs core.fsmonitor from a config a bot could have written.
     ],
 )
 def test_globs_and_paths_outside_the_workspace_need_a_decision(command):

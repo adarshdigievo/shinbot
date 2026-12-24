@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 import uvicorn
+from journey import launch_browser, open_view
 from playwright.sync_api import expect, sync_playwright
 
 from shinbot.app import create_app
@@ -72,7 +73,7 @@ def main():
         thread.start()
         try:
             with sync_playwright() as playwright:
-                browser = playwright.chromium.launch()
+                browser = launch_browser(playwright)
                 context = browser.new_context(viewport={"width": 1440, "height": 900})
                 context.add_cookies([{"name": "shinbot_session", "value": session, "url": origin}])
                 page = context.new_page()
@@ -106,6 +107,9 @@ def main():
                     assert not measured["overflowX"], measured
 
                 last = page.locator('[data-entry="action-check-34"]')
+                steps = page.locator(".steps > summary")
+                expect(steps).to_contain_text("Worked through 35 steps")
+                steps.click()
                 last.locator("summary").click()
                 expect(last).to_have_attribute("open", "")
                 print(json.dumps({"expanded_chat": bounds()}), flush=True)
@@ -148,7 +152,7 @@ def main():
                 page.locator(f'[data-task="{key}"]').click()
                 expect(page.locator(".message.assistant")).to_be_visible()
                 contained()
-                page.locator('[data-view="settings"]').click()
+                open_view(page, "settings")
                 expect(page.locator("#workspace-panel")).to_be_visible()
                 assert page.evaluate("scrollY===0 && document.documentElement.scrollHeight<=innerHeight")
                 assert not errors, errors

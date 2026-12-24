@@ -4,6 +4,7 @@ import json
 import time
 
 from integration_support import ROOT, STATE, URL, checked, connect, ready
+from journey import launch_browser, open_view
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -26,7 +27,7 @@ def main():
     out = ROOT / "test-results/updates"
     out.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        browser = launch_browser(p)
         context = browser.new_context(
             viewport={"width": 1440, "height": 1000},
             color_scheme="light",
@@ -67,7 +68,7 @@ def main():
         page.goto(URL)
         page.get_by_label("Password", exact=True).fill(json.loads(STATE.read_text())["password"])
         page.get_by_role("button", name="Sign in", exact=True).click()
-        page.locator('[data-view="settings"]').click()
+        open_view(page, "settings")
         page.get_by_role("tab", name="Updates", exact=True).click()
         expect(page.get_by_text("No published release yet", exact=True)).to_be_visible()
         expect(page.locator("#copy-update-command")).to_have_count(0)

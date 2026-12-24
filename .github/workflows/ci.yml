@@ -65,10 +65,35 @@ jobs:
           cd "$RUNNER_TEMP"
           "$RUNNER_TEMP/wheel-test/bin/shinbot" version
           "$RUNNER_TEMP/wheel-test/bin/shinbot" --help
+  windows:
+    # The desktop app runs these services directly on Windows, without a container.
+    name: Python and runtime (windows)
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          version: '0.11.2'
+          python-version: '3.13.12'
+          enable-cache: true
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.23.1'
+          cache: npm
+          cache-dependency-path: runtime/package-lock.json
+      - run: uv sync --frozen --extra computer --extra security
+      - run: npm --prefix computer ci --ignore-scripts
+      - run: npm --prefix runtime ci --ignore-scripts
+      - run: npm --prefix runtime run build
+      - run: npm --prefix runtime test
+      - run: uv run --frozen --extra computer --extra security pytest -n auto --durations=10
   browser:
     name: Web UI journeys
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -91,6 +116,10 @@ jobs:
       - run: uv run --frozen --extra security python tests/run_token_budgets.py
       - run: uv run --frozen --extra security python tests/run_prompt_suggestions.py
       - run: uv run --frozen --extra security python tests/run_chat_queue.py
+      - run: uv run --frozen --extra computer --extra security python tests/run_interface.py
+      - run: uv run --frozen --extra computer --extra security python tests/run_page_permissions.py
+      - run: uv run --frozen --extra computer --extra security python tests/run_sign_in.py
+      - run: uv run --frozen --extra computer --extra security python tests/run_chat_live.py
       - name: Install Camoufox
         # Its downloader lists releases through the GitHub API, which rate-limits anonymous
         # requests from shared runners. The token stays in this step, away from the journey.

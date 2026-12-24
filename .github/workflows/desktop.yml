@@ -1,0 +1,110 @@
+name: Desktop app
+on:
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop.yml'
+  workflow_dispatch:
+    inputs:
+      installers:
+        description: Also build the installers and keep them as artifacts
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      installers:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-2025
+            target: --win --x64
+            app: dist/win-unpacked/ShinBot.exe
+          - name: macOS
+            os: macos-15
+            target: --mac --arm64
+            app: dist/mac-arm64/ShinBot.app/Contents/MacOS/ShinBot
+          - name: Linux x64
+            os: ubuntu-24.04
+            target: --linux --x64
+            app: dist/linux-unpacked/shinbot-desktop
+          - name: Linux ARM
+            os: ubuntu-24.04-arm
+            target: --linux --arm64
+            app: dist/linux-arm64-unpacked/shinbot-desktop
+    env:
+      # Not a secret. Empty until the owner creates keys, and then macOS only links to new versions.
+      SPARKLE_ED_PUBLIC_KEY: ${{ vars.SPARKLE_ED_PUBLIC_KEY }}
+      # The macOS signature is ad hoc and uses no certificate, so pull requests can make it too.
+      CSC_FOR_PULL_REQUEST: 'true'
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          version: '0.11.2'
+          python-version: '3.13.12'
+          enable-cache: true
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.23.1'
+          cache: npm
+          cache-dependency-path: |
+            desktop/package-lock.json
+            runtime/package-lock.json
+            computer/package-lock.json
+      - run: npm ci --ignore-scripts
+      - name: Check the packages inside the app for advisories
+        if: matrix.name == 'Linux x64'
+        run: npm audit --omit=dev --audit-level=low
+      - run: npm test
+      - name: Collect the backend
+        run: npm run stage
+      - name: Build the Sparkle bridge
+        if: runner.os == 'macOS' && env.SPARKLE_ED_PUBLIC_KEY != ''
+        run: npx electron-sparkle-updater rebuild --arch arm64
+      - name: Install rpmbuild
+        if: runner.os == 'Linux' && inputs.installers
+        run: sudo apt-get update && sudo apt-get install -y rpm
+      - name: Build the app
+        run: npm run build -- ${{ matrix.target }} ${{ !inputs.installers && '--dir' || '' }}
+      - name: Check the macOS signature
+        if: runner.os == 'macOS'
+        run: codesign --verify --deep --strict --verbose=2 dist/mac-arm64/ShinBot.app
+      - name: Run the app
+        timeout-minutes: 15
+        env:
+          SHINBOT_APP: ${{ matrix.app }}
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            # Ubuntu blocks Chromium's sandbox for programs that were not installed from a package.
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            xvfb-run --auto-servernum npm run test:app
+          else
+            npm run test:app
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: inputs.installers
+        with:
+          name: desktop-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            desktop/dist/ShinBot-*
+            desktop/dist/latest*.yml
+          if-no-files-found: error
+          compression-level: 0

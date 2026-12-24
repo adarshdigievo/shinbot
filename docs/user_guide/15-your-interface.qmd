@@ -1,0 +1,58 @@
+---
+title: "Change how ShinBot looks and works"
+guide-section: "Using ShinBot"
+execute:
+  enabled: false
+---
+
+ShinBot can redesign itself. Tell any bot what you want and the open window changes while you watch:
+
+> Make it feel like a quiet library. Warm paper colours, serif type, chats on the right.
+
+> Hide Jobs from the sidebar, rename Notebook to Journal, and put my bots at the top of Home.
+
+> Build me a habit tracker and keep it on Home.
+
+A bar appears after each change with an **Undo** button. Changes apply to every device signed in to this installation.
+
+## Commands
+
+Type a command in any message box. A list opens as you type `/`; press **Tab** to complete an entry.
+
+| Command | What it does |
+| --- | --- |
+| `/theme forest` | Applies a built-in theme at once. `/theme dark`, `/theme light` and `/theme system` switch the mode. |
+| `/theme like a rainy evening` | Asks your bot to design a theme from your description |
+| `/layout`, `/page`, `/widget` | Asks your bot to rearrange screens, build a page, or build a card for Home |
+| `/plugin` | Asks your bot to find, install or build a plugin |
+| `/undo`, `/redo` | Steps back and forward through interface changes |
+| `/bot`, `/new`, `/model` | Opens another bot, a new chat or the model list |
+| `/help` | Lists every command |
+
+Exact commands run in the app and use no tokens. The others start a normal chat turn.
+
+**Ctrl K** (or **Cmd K**) also opens screens, bots and themes by name.
+
+## Appearance settings
+
+**Settings → Appearance** has the same controls without a chat: built-in themes, font, spacing, corners, text size, chat width and the sidebar side. The list of changes at the bottom goes back to any recent one, and **Reset everything** returns to the original design.
+
+System, Light and Dark are saved in each browser. Everything else belongs to the installation.
+
+## Pages and cards
+
+A bot can build small tools: a checklist, a chart, a calculator, a morning summary that a job refreshes. Each one can be its own screen in the sidebar, a card on Home, a panel beside your chats, or a card inside one chat. Open its **…** menu to move it, change it in chat or remove it.
+
+Cards are labelled **Made in ShinBot**. Pages and cards run in a sandbox away from your sign-in and the rest of the app, and nothing in them loads from the internet. They can keep their own data. If a bot overwrites that data, the **…** menu can put the earlier version back.
+
+A page that wants to read your chat titles, jobs, notes or bots asks you first. Your answer covers that version of the page, so ShinBot asks again after a bot changes it. Allow it only for a page you asked for: browsers leave web pages a few ways to contact other computers, so a harmful page could pass on what it reads. The desktop app closes the ones we know of while it runs ShinBot on your own computer. **Stop reading my data** in the menu takes the permission back.
+
+A tool that needs the internet or an account is a [plugin](plugins.html) instead. ShinBot scans plugin code, and you review and approve it before it runs.
+
+## What a bot cannot change
+
+Colours are checked for readable contrast. Custom styles cannot load files or add words to the screen, and they pause while a request waits for your decision or Appearance settings are open, so a request always looks the way ShinBot drew it. A layout can move **Needs you** on Home but not remove it.
+
+In **Ask** mode, a bot also needs your approval before it creates or changes a page.
+
+If a change makes ShinBot hard to use, add `?extensions=off` to the address, for example `http://localhost:8765/?extensions=off`. ShinBot opens with its original design, and you can undo the change in **Settings → Appearance**.

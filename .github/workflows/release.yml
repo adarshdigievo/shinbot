@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
+      semver: ${{ steps.version.outputs.semver }}
       stable: ${{ steps.version.outputs.stable }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -129,6 +130,75 @@ jobs:
         with:
           # A retried release must get past a version that an earlier attempt already uploaded.
           skip-existing: true
+  desktop:
+    name: Desktop app
+    needs: [validate, checks]
+    if: >-
+      ${{ !cancelled() && needs.validate.result == 'success' &&
+      (needs.checks.result == 'success' || (needs.checks.result == 'skipped' && inputs.skip_checks)) }}
+    uses: ./.github/workflows/desktop.yml
+    with:
+      installers: true
+  desktop-publish:
+    name: Publish desktop installers
+    needs: [validate, desktop, pypi]
+    if: >-
+      ${{ !cancelled() && needs.validate.result == 'success' && needs.desktop.result == 'success' &&
+      needs.pypi.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.validate.outputs.semver }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.23.1'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: desktop/release
+      - run: npm ci --ignore-scripts --omit=dev
+      - name: Sign the macOS update feed
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+          SPARKLE_ED_PUBLIC_KEY: ${{ vars.SPARKLE_ED_PUBLIC_KEY }}
+          DOWNLOADS: https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}
+        run: |
+          if [ -z "$SPARKLE_ED_PRIVATE_KEY" ] || [ -z "$SPARKLE_ED_PUBLIC_KEY" ]; then
+            echo '::warning::Sparkle keys are not configured. Macs will link to this version instead of installing it. See desktop/README.md.'
+            exit 0
+          fi
+          archive="ShinBot-$VERSION-arm64.zip"
+          node scripts/sparkle.mjs appcast --version "$VERSION" --archive "release/$archive" \
+            --url "$DOWNLOADS/$archive" --output release/appcast-arm64.xml
+      - name: Upload the installers, then the files that announce them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          node scripts/release-files.mjs release "$VERSION" > "$RUNNER_TEMP/order"
+          # On a retry, installed apps must not follow an update file to an installer that is being replaced.
+          gh release view "$RELEASE_TAG" --json assets \
+            --jq '.assets[].name | select(test("^(latest.*[.]yml|appcast-.*[.]xml)$"))' > "$RUNNER_TEMP/old"
+          while read -r name; do
+            gh release delete-asset "$RELEASE_TAG" "$name" --yes < /dev/null
+          done < "$RUNNER_TEMP/old"
+          cd release
+          while read -r -a files; do
+            if [ "${#files[@]}" -gt 0 ]; then
+              gh release upload "$RELEASE_TAG" "${files[@]}" --clobber < /dev/null
+            fi
+          done < "$RUNNER_TEMP/order"
   dockerhub-metadata:
     name: Update Docker Hub overview
     needs: [images, pypi]

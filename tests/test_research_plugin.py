@@ -10,6 +10,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from shinbot import compat
 from shinbot.plugins import validate_package
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -430,7 +431,12 @@ def test_package_mirror_digest_and_real_mcp_protocol(tmp_path):
         text=True,
         capture_output=True,
         cwd=tmp_path,
-        env={"PATH": os.defpath, "HOME": str(tmp_path), "PYTHONDONTWRITEBYTECODE": "1"},
+        env={
+            **compat.system_environment(),
+            "PATH": os.defpath,
+            "HOME": str(tmp_path),
+            "PYTHONDONTWRITEBYTECODE": "1",
+        },
         timeout=30,
     )
     assert result.returncode == 0, result.stderr

@@ -10,6 +10,7 @@ from pathlib import Path
 
 import httpx
 import uvicorn
+from journey import launch_browser, open_view
 from playwright.sync_api import expect, sync_playwright
 
 from shinbot import integrations
@@ -31,6 +32,9 @@ def main():
         app = create_app(Config(data=Path(temporary), origin=origin, coordinate=False))
         core = app.state.core
         core.db.set("password", hash_password("isolated-inbox-test-password"))
+        core.db.set(
+            "preferences", {**core.db.setting("preferences"), "provider": "openai", "model": "gpt-6-sol"}
+        )
         session = core.auth.session()
         for plugin, version in [("projects", "1.1.0"), ("calendar", "1.0.0")]:
             core.plugins.stage_from_catalog("official", plugin, version)
@@ -157,18 +161,19 @@ def main():
         thread.start()
         try:
             with sync_playwright() as p:
-                browser = p.chromium.launch()
+                browser = launch_browser(p)
                 context = browser.new_context(viewport={"width": 1440, "height": 1000})
                 context.add_cookies([{"name": "shinbot_session", "value": session, "url": origin}])
                 page = context.new_page()
                 errors = []
                 page.on("pageerror", lambda e: errors.append(str(e)))
                 page.goto(origin)
-                page.locator('[data-view="plugins"]').click()
-                expect(page.locator('[data-install="projects"]')).to_have_count(1)
-                expect(page.locator('[data-install="projects"]')).to_have_attribute("data-version", "1.1.0")
-                page.locator('[data-view="projects"]').click()
-                expect(page.get_by_role("heading", name="Projects", exact=True)).to_be_visible()
+                open_view(page, "plugins")
+                # The latest version is installed, so the catalog offers Manage instead of an update.
+                expect(page.locator('#plugin-catalog [data-manage="projects@1.1.0"]')).to_be_visible()
+                expect(page.locator('[data-install="projects"]')).to_have_count(0)
+                open_view(page, "projects")
+                expect(page.get_by_role("heading", name="Projects", exact=True, level=1)).to_be_visible()
                 workspaces = page.get_by_role("tab", name="Workspaces", exact=True)
                 inbox = page.get_by_role("tab", name="GitHub inbox", exact=True)
                 expect(workspaces).to_have_attribute("aria-selected", "true")
@@ -201,7 +206,7 @@ def main():
                 page.get_by_role("button", name="Set reminder", exact=True).click()
                 expect(page.get_by_text("Reminder saved in Jobs and Calendar.")).to_be_visible()
                 page.locator("dialog").get_by_role("button", name="Close dialog").click()
-                page.locator('[data-view="calendar"]').click()
+                open_view(page, "calendar")
                 expect(page.locator(".agenda-event")).to_have_count(3)
                 page.screenshot(path=str(OUT / "calendar-desktop.png"), full_page=True)
                 page.set_viewport_size({"width": 390, "height": 844})
@@ -212,11 +217,10 @@ def main():
                 expect(page.get_by_label("Personal calendar")).to_be_checked()
                 page.get_by_label("Work", exact=True).check()
                 page.get_by_role("button", name="Save selection", exact=True).click()
-                page.locator('[data-view="projects"]').click()
-                page.get_by_role("button", name="Follow repositories", exact=True).click()
-                token = page.get_by_label("GitHub token", exact=True)
-                expect(token).to_have_attribute("type", "password")
-                expect(token).to_have_value("")
+                open_view(page, "projects")
+                # Connecting goes through GitHub's own sign-in. A saved token is never shown again.
+                page.locator("#github-settings").click()
+                expect(page.get_by_role("dialog").get_by_role("button", name="Connect with GitHub CLI")).to_be_visible()
                 page.screenshot(path=str(OUT / "secure-github-entry.png"), full_page=True)
                 page.get_by_role("button", name="Close dialog").click()
                 page.get_by_role("tab", name="Workspaces", exact=True).click()
@@ -230,13 +234,12 @@ def main():
                     "Mobile inbox overflow"
                 )
                 page.set_viewport_size({"width": 1440, "height": 1000})
-                page.locator('[data-view="settings"]').click()
-                page.get_by_role("button", name="Credentials", exact=True).click()
+                open_view(page, "settings")
+                page.get_by_role("tab", name="Credentials", exact=True).click()
                 expect(page.get_by_role("heading", name="Credentials", exact=True)).to_be_visible()
                 assert "fixture-token" not in page.locator("body").inner_text()
                 page.screenshot(path=str(OUT / "secrets-manager.png"), full_page=True)
-                page.get_by_role("button", name="Close dialog").click()
-                page.locator('[data-view="projects"]').click()
+                open_view(page, "projects")
                 page.locator("[data-ask]").first.click()
                 page.get_by_label("What should the bot check?").fill(
                     "Check the current issue and explain what needs review."
@@ -248,7 +251,7 @@ def main():
                 assert core.db.one("SELECT count(*) AS n FROM tasks")["n"] == 1
                 assert "connection failure" in core.db.one("SELECT payload FROM messages")["payload"]
                 page.reload()
-                page.locator('[data-view="projects"]').click()
+                open_view(page, "projects")
                 expect(page.get_by_role("tab", name="Workspaces", exact=True)).to_have_attribute(
                     "aria-selected", "true"
                 )

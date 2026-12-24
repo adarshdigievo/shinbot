@@ -26,7 +26,7 @@ class Notebook:
         self.valid_id(note["id"])
         path = self.directory / f"{note['id']}.md"
         temp = path.with_suffix(".tmp")
-        temp.write_text(f"# {note['title']}\n\n{note['body']}\n")
+        temp.write_text(f"# {note['title']}\n\n{note['body']}\n", "utf-8")
         temp.replace(path)
 
     def save(self, title, body, note_id=None, revision=None):

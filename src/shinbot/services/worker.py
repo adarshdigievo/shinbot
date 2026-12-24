@@ -4,7 +4,9 @@ import asyncio
 import base64
 import json
 import os
+import re
 import sys
+import unicodedata
 from pathlib import Path
 
 
@@ -35,6 +37,12 @@ def open_parent(root, name, create=False):
         raise
 
 
+def git_folder(part):
+    """Any spelling a file system would open as .git: other case, its short Windows name, ignored marks."""
+    plain = "".join(c for c in part if unicodedata.category(c) != "Cf").casefold().rstrip(" .")
+    return plain == ".git" or bool(re.fullmatch(r"git~\d+", plain))
+
+
 def validate_file_request(tool, args):
     name = args.get("path", ".")
     if (
@@ -49,6 +57,8 @@ def validate_file_request(tool, args):
         raise ValueError(
             "Use a relative workspace path such as plugins/example/server.py, without /workspace or parent traversal."
         )
+    if tool in WRITES and any(git_folder(part) for part in name.split("/")):
+        raise ValueError("Files inside .git can make Git run programs. Use Git commands to change them.")
     if tool == "write_file":
         if not isinstance(args.get("content"), str):
             raise ValueError("File content must be UTF-8 text.")
@@ -56,7 +66,84 @@ def validate_file_request(tool, args):
             raise ValueError("File exceeds 200 KB.")
 
 
+WRITES = {"write_file", "save_upload"}
+
+
+def new_contents(tool, args):
+    return (
+        base64.b64decode(args["data"], validate=True) if tool == "save_upload" else args["content"].encode()
+    )
+
+
+def windows_path(root, name, create=False):
+    """No openat on Windows: refuse drives, streams, device names and any reparse point on the way down."""
+    import stat
+
+    parts = [] if name == "." else name.split("/")
+    for part in parts:
+        if any(c in part for c in '\\:*?"<>|') or part != part.rstrip(" .") or os.path.isreserved(part):
+            raise ValueError("Use a relative workspace path.")
+    current = Path(root)
+    for index, part in enumerate(parts):
+        current = current / part
+        last = index == len(parts) - 1
+        if create and not last:
+            current.mkdir(mode=0o700, exist_ok=True)
+        try:
+            info = os.lstat(current)
+        except FileNotFoundError:
+            if last and create:
+                break
+            raise
+        if info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError("Links are not followed in the workspace.")
+    return current
+
+
+def windows_file_operation(root, tool, args):
+    try:
+        validate_file_request(tool, args)
+        name = args.get("path", ".")
+        target = windows_path(root, name, create=tool in WRITES)
+        if tool == "list_files" and not target.is_dir():
+            raise ValueError("Not a directory.")
+        if tool != "list_files" and target.exists() and not target.is_file():
+            raise ValueError("Only regular workspace files are supported.")
+        if tool in {"read_file", "attach_file"} and not target.exists():
+            raise ValueError("File not found.")
+    except (OSError, ValueError) as exc:
+        raise FileRejected(
+            f"File contents were not changed: {exc}. Check the path and try a new action."
+        ) from exc
+    if tool == "list_files":
+        entries = sorted(os.scandir(target), key=lambda e: e.name)[:200]
+        return {"files": [{"name": e.name, "directory": e.is_dir(follow_symlinks=False)} for e in entries]}
+    if tool == "read_file":
+        with target.open("rb") as source:
+            data = source.read(200001)
+        if len(data) > 200000:
+            raise ValueError("File exceeds 200 KB; use a command to read a section.")
+        return {"text": data.decode("utf8")}
+    if tool == "attach_file":
+        from shinbot.attachments import MAX_FILE_BYTES, file_name
+
+        display_name = file_name(args.get("name") or Path(name).name)
+        with target.open("rb") as source:
+            data = source.read(MAX_FILE_BYTES + 1)
+        if len(data) > MAX_FILE_BYTES:
+            raise FileRejected("Attachments can be up to 10 MB. Split or compress this file first.")
+        return {"data": base64.b64encode(data).decode(), "name": display_name}
+    data = new_contents(tool, args)
+    with target.open("wb") as output:
+        output.write(data)
+        output.flush()
+        os.fsync(output.fileno())
+    return {"path": name, "bytes": len(data)}
+
+
 def file_operation(root, tool, args):
+    if sys.platform == "win32":
+        return windows_file_operation(root, tool, args)
     descriptor = None
     try:
         validate_file_request(tool, args)
@@ -64,10 +151,10 @@ def file_operation(root, tool, args):
         if tool == "list_files" and name == ".":
             descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         else:
-            parent, leaf = open_parent(root, name, create=tool == "write_file")
+            parent, leaf = open_parent(root, name, create=tool in WRITES)
             try:
                 flags = os.O_NOFOLLOW | os.O_NONBLOCK
-                flags |= os.O_WRONLY | os.O_CREAT if tool == "write_file" else os.O_RDONLY
+                flags |= os.O_WRONLY | os.O_CREAT if tool in WRITES else os.O_RDONLY
                 if tool == "list_files":
                     flags |= os.O_DIRECTORY
                 descriptor = os.open(leaf, flags, mode=0o600, dir_fd=parent)
@@ -111,7 +198,7 @@ def file_operation(root, tool, args):
             if len(data) > MAX_FILE_BYTES:
                 raise FileRejected("Attachments can be up to 10 MB. Split or compress this file first.")
             return {"data": base64.b64encode(data).decode(), "name": display_name}
-        data = args["content"].encode()
+        data = new_contents(tool, args)
         os.ftruncate(descriptor, 0)
         while data:
             count = os.write(descriptor, data)
@@ -276,8 +363,6 @@ async def install_skills(payload):
     from shinbot.extensions import skills_command
 
     source, names = skills_command(payload["command"])
-    if source.startswith("file:") or "ext::" in source:
-        raise ValueError("Use a public repository or a workspace directory.")
     if source.startswith(("./", "../", "/")):
         candidate = (Path.cwd() / source).resolve()
         if not candidate.is_relative_to(Path.cwd()):
@@ -316,7 +401,7 @@ async def install_skills(payload):
                             "Select fewer skills. Import is limited to 350 KB and 90 files per skill."
                         )
                     try:
-                        files[file.relative_to(entry.parent).as_posix()] = file.read_text()
+                        files[file.relative_to(entry.parent).as_posix()] = file.read_text("utf-8")
                     except UnicodeDecodeError:
                         raise ValueError(
                             "This skill contains binary files. Import a text-only skill package; binary assets are not supported yet."

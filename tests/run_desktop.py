@@ -12,6 +12,7 @@ import uuid
 from pathlib import Path
 
 import httpx
+from journey import open_view
 from playwright.sync_api import expect, sync_playwright
 from run_attachments import checked, free_port, wait
 
@@ -256,7 +257,7 @@ def main():
                 page.goto(origin)
                 page.get_by_label("Password", exact=True).fill(password)
                 page.get_by_role("button", name="Sign in", exact=True).click()
-                page.locator('[data-view="computer"]').click()
+                open_view(page, "computer")
                 expect(page.locator("#browser-screen canvas")).to_be_visible(timeout=20000)
                 expect(page.locator("#browser-address")).to_have_text("Linux desktop · /workspace")
                 page.screenshot(path=str(OUT / "computer-view.png"), full_page=True)

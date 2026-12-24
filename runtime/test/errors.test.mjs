@@ -57,3 +57,11 @@ test('only deliberate refusals are client errors; anything unexpected is a serve
   assert.equal(errorReply(Object.assign(new Error('odd'), {statusCode:200})).statusCode, 500);
   assert.equal(errorReply(new Error('x'.repeat(900))).body.error.length, 500);
 });
+
+test('a run that crashes cut off says so, without the engine\'s detail', () => {
+  for (const reason of ['interrupted','restart_limit']) {
+    const message = submissionError(reason, 'host died 6 times in task_9');
+    assert.match(message, /kept stopping/);
+    assert.doesNotMatch(message, /task_9/);
+  }
+});

@@ -7,6 +7,7 @@ from datetime import datetime
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
+from .approvals import describe_action
 from .db import packed, uid
 
 PLUGIN = "telegram"
@@ -65,6 +66,23 @@ VERBS = {
         "remember": "Saving a preference",
         "forget": "Removing a saved preference",
     },
+    "interface": {
+        "read": "Looking at the design",
+        "theme": "Changing the theme",
+        "layout": "Rearranging the app",
+        "css": "Restyling the app",
+        "save_page": "Building a page",
+        "read_page": "Reading a page",
+        "edit_page": "Changing a page",
+        "remove_page": "Removing a page",
+        "get_data": "Reading page data",
+        "set_data": "Updating page data",
+        "history": "Checking past changes",
+        "undo": "Undoing a change",
+        "redo": "Redoing a change",
+        "restore": "Going back to an earlier design",
+        "reset": "Restoring the original design",
+    },
     "plugins": {
         "search": "Finding a plugin",
         "read_skill": "Reading a skill",
@@ -104,6 +122,11 @@ def describe(tool, args):
         detail = (url.hostname or "") + url.path
     elif tool in {"list_files", "read_file", "write_file", "attach_file"}:
         detail = str(args.get("path") or "")
+    elif tool == "interface":
+        page, theme = args.get("page") or {}, args.get("theme") or {}
+        detail = str(isinstance(page, dict) and page.get("title") or "") or str(
+            isinstance(theme, dict) and theme.get("preset") or ""
+        )
     elif tool == "run_command":
         detail = str(args.get("command") or "").split("\n")[0]
     return label, detail[:180]
@@ -358,17 +381,24 @@ class Telegram:
         )
         if not row or row["status"] != "pending" or row["expires"] <= time.time():
             return None
-        label, detail = describe(row["tool"], json.loads(row["args"]))
+        request = describe_action(row["tool"], json.loads(row["args"]))
         lines = ["<b>Approval needed</b>"]
         if row["source"].startswith("job:"):
             lines.append("Scheduled job: " + html.escape(row["title"][:120], quote=False))
-        lines.append(html.escape(label, quote=False))
-        if detail:
-            lines.append("<pre>" + html.escape(detail, quote=False) + "</pre>")
+        facts = [f"{name}: {value}" for name, value in [*request["facts"], *request["more"]]]
+        # Telegram takes 4096 characters. A shortened request can be declined here, never allowed.
+        whole = request["complete"] and len(request["title"] + request["text"] + "".join(facts)) <= 3000
+        lines.append(html.escape(request["title"], quote=False))
+        if request["text"]:
+            lines.append("<pre>" + html.escape(request["text"][: 3000 if whole else 1000], quote=False) + "</pre>")
+        lines.extend(html.escape(fact if whole else fact[:200], quote=False) for fact in facts[: None if whole else 5])
         if row["reason"]:
             lines.append(html.escape(row["reason"][:600], quote=False))
-        buttons = [[["Allow once", f"a:{action_id}:o"], ["Decline", f"a:{action_id}:d"]]]
-        if not row["once_only"]:
+        if not whole:
+            lines.append("This is only part of the request. Open the chat in ShinBot to read all of it and decide.")
+        decline = ["Decline", f"a:{action_id}:d"]
+        buttons = [[["Allow once", f"a:{action_id}:o"], decline] if whole else [decline]]
+        if whole and not row["once_only"]:
             buttons.append([["Allow for this chat", f"a:{action_id}:c"], ["Always allow", f"a:{action_id}:a"]])
         return {"html": "\n".join(lines), "buttons": buttons}
 

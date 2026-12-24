@@ -59,7 +59,7 @@ export function pluginsView({api,$,state,escape,icon,dialog,action,toast,pageSco
   async function render(){
     const current=pageScope('plugins');if(!current())return;
     const data=await api('/api/plugins');
-    await refreshPluginNavigation(data.installed);if(!current())return;$('#page').className='page plugins-page';
+    await refreshPluginNavigation(data.installed);if(!current())return;const adding=$('.plugin-tools-menu')?.open;$('#page').className='page plugins-page';
     $('#page').innerHTML=`<div class="page-head"><div><h1>Plugins</h1><p class="subhead">Add capabilities to your bots. Connect an account, review access, and enable when ready.</p></div><div class="row"><button id="create-plugin" class="primary">Create a plugin</button><details class="plugin-tools-menu"><summary>Add from another source</summary><div><button id="connect-mcp">Connect MCP server</button><button id="import-source">Import from a link</button><button id="install-skill">Install skills</button><button id="add-market">Add marketplace</button><button id="upload-plugin">Install local plugin</button></div></details></div></div><label class="plugin-search">Find a plugin<input type="search" id="plugin-search" placeholder="Search by name or capability" value="${escape(query)}"></label><section aria-labelledby="installed-title"><h2 id="installed-title">Your plugins <small>${data.installed.length}</small></h2><div class="plugin-list" id="installed-plugins"></div></section><section aria-labelledby="discover-title"><h2 id="discover-title">Discover plugins</h2><div id="plugin-catalog"></div></section>`;
     function draw(){
       const matches=p=>[p.name||p.id,p.description||''].join(' ').toLowerCase().includes(query.toLowerCase());
@@ -86,6 +86,7 @@ export function pluginsView({api,$,state,escape,icon,dialog,action,toast,pageSco
         catch(error){b.textContent='Retry installation';throw error;}
       }));
     }
+    $('.plugin-tools-menu').open=!!adding;
     $('#plugin-search').oninput=e=>{query=e.target.value;draw();};draw();
     action($('#create-plugin'),createPlugin);action($('#connect-mcp'),connectMCP);action($('#import-source'),importSource);action($('#install-skill'),installSkill);
     action($('#add-market'),addMarketplace);action($('#upload-plugin'),uploadPlugin);

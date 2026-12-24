@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 import httpx
+from journey import launch_browser
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,7 +38,8 @@ def wait_for(check, label, timeout=45):
     raise AssertionError("Timed out: " + label)
 
 
-with tempfile.TemporaryDirectory(prefix="shinbot-chat-queue-") as directory:
+# Windows frees a stopped service's files a moment after it ends.
+with tempfile.TemporaryDirectory(prefix="shinbot-chat-queue-", ignore_cleanup_errors=os.name == "nt") as directory:
     data = Path(directory)
     ports = {name: free_port() for name in ("control", "runtime", "fixture")}
     urls = {name: f"http://localhost:{port}" for name, port in ports.items()}
@@ -132,7 +134,7 @@ with tempfile.TemporaryDirectory(prefix="shinbot-chat-queue-") as directory:
 
             wait_for(lambda: detail()["messages"][0]["status"] == "running", "initial run")
             with sync_playwright() as p:
-                browser = p.chromium.launch()
+                browser = launch_browser(p)
                 context = browser.new_context(viewport={"width": 1440, "height": 1000})
                 context.add_cookies([{"name": "shinbot_session", "value": session, "url": urls["control"]}])
                 page = context.new_page()

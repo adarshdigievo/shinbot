@@ -7,3 +7,7 @@ class NotFound(ValueError):
 
 class Conflict(ValueError):
     pass
+
+
+class NotAllowed(ValueError):
+    pass

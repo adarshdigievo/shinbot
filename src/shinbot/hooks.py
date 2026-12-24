@@ -7,6 +7,7 @@ import time
 
 import httpx
 
+from . import execution
 from .db import packed
 
 
@@ -37,6 +38,11 @@ class Hooks:
             hook = next((h for h in manifest.get("hooks", []) if h["event"] == event), None)
             if not hook:
                 continue
+            if not execution.code_allowed(core.db):
+                # Skipping a hook could drop a check the owner relies on, so stop instead.
+                raise HookBlocked(
+                    f"{plugin} runs code, which is turned off on this computer. Turn code on in Settings → Permissions, or disable this plugin."
+                )
             epoch = core.db.setting("epoch")
             key = (
                 "hook-" + hashlib.sha256(packed([epoch, event, event_id, row["digest"]]).encode()).hexdigest()
@@ -132,7 +138,9 @@ class Hooks:
             # Missing plugin settings or changed files are also the plugin's failure, not a lost service.
             key = "hook-warning:" + event + ":" + event_id
             if not self.core.db.setting(key):
-                reason = str(exc)[:1000] if isinstance(exc, ValueError) else f"The {event} plugin hook failed."
+                reason = (
+                    str(exc)[:1000] if isinstance(exc, ValueError) else f"The {event} plugin hook failed."
+                )
                 self.core.db.event("plugin", reason, task.get("task_id") or task["id"])
                 self.core.db.set(key, time.time())
             return data

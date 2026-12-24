@@ -17,6 +17,7 @@ from integration_support import (
     ready,
     wait,
 )
+from journey import launch_browser, open_view
 from playwright.sync_api import expect, sync_playwright
 
 OUT = ROOT / "test-results/projects"
@@ -42,7 +43,7 @@ git('-c','user.name=Fixture','-c','user.email=fixture@example.test','-c','commit
     )
     password = json.loads(STATE.read_text())["password"]
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        browser = launch_browser(p)
         page = browser.new_page(viewport={"width": 1440, "height": 1050}, color_scheme="light")
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
@@ -52,14 +53,14 @@ git('-c','user.name=Fixture','-c','user.email=fixture@example.test','-c','commit
         expect(page.get_by_role("heading", name="Your bots")).to_be_visible()
         expect(page.locator('[data-view="projects"]')).to_have_count(0)
         expect(page.locator('[data-view="board"]')).to_have_count(0)
-        page.locator('[data-view="plugins"]').click()
+        open_view(page, "plugins")
         page.locator('[data-install="projects"]').click()
         page.get_by_role("dialog", name="Set up Projects", exact=True).get_by_role(
             "button", name="Enable plugin", exact=True
         ).click()
         expect(page.locator('[data-view="projects"]')).to_be_visible()
         expect(page.locator('[data-view="board"]')).to_have_count(0)
-        page.locator('[data-view="projects"]').click()
+        open_view(page, "projects")
         expect(page.get_by_role("heading", name="Choose a repository to begin")).to_be_visible()
         page.screenshot(path=str(OUT / "projects-empty.png"), full_page=True)
         page.locator("#add-project").click()
@@ -158,7 +159,7 @@ git('-c','user.name=Fixture','-c','user.email=fixture@example.test','-c','commit
         )
         assert "completed" in result["content"]
         page.reload()
-        page.locator('[data-view="projects"]').click()
+        open_view(page, "projects")
         page.locator('[data-project="' + project["id"] + '"]').click()
         page.locator(".project-tasks").get_by_role("button", name="Account settings", exact=True).click()
         expect(page.locator("#changes-panel")).to_contain_text("feature.txt")

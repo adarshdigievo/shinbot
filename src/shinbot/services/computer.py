@@ -2,7 +2,6 @@ import asyncio
 import base64
 import json
 import os
-import signal
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -10,6 +9,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 
+from shinbot import compat
 from shinbot.plugins import validate_package
 from shinbot.results import redact_secrets
 
@@ -20,6 +20,7 @@ from .worker import FileRejected, validate_file_request
 ROOT = Path(os.getenv("SHINBOT_WORKSPACE", "/workspace"))
 DATA = Path(os.getenv("SHINBOT_EXECUTOR_DATA", "/data"))
 processes = {}
+jobs = {}
 cancelled = set()
 journal = None
 
@@ -29,14 +30,15 @@ async def lifespan(app):
     global journal
     ROOT.mkdir(parents=True, exist_ok=True)
     journal = Journal(DATA)
-    if sys.platform == "linux" and os.getuid() == 0 and os.getenv("SHINBOT_SHARED_WORKSPACE") != "1":
+    compat.stop_with_parent()
+    if sys.platform == "linux" and compat.is_root() and os.getenv("SHINBOT_SHARED_WORKSPACE") != "1":
         os.chown(
             ROOT,
             int(os.getenv("SHINBOT_WORKSPACE_UID", "1001")),
             int(os.getenv("SHINBOT_WORKSPACE_GID", "1001")),
         )
     elif (
-        os.getuid() != 0
+        not compat.is_root()
         and os.getenv("SHINBOT_DEV_EXECUTION") != "1"
         and os.getenv("SHINBOT_NATIVE_EXECUTION") != "1"
     ):
@@ -59,6 +61,8 @@ def child_env():
         "HOME": str(ROOT),
         "LANG": "C.UTF-8",
         "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONUTF8": "1",
+        **compat.system_environment(),
         "UV_CACHE_DIR": str(ROOT / ".cache/uv"),
         "SHINBOT_SKILLS_CLI": os.getenv("SHINBOT_SKILLS_CLI", "/opt/skills/node_modules/skills/bin/cli.mjs"),
         **(
@@ -76,37 +80,49 @@ def identity():
             "group": int(os.getenv("SHINBOT_WORKSPACE_GID", "1001")),
             "extra_groups": [],
         }
-        if sys.platform == "linux" and os.getuid() == 0
+        if sys.platform == "linux" and compat.is_root()
         else {}
     )
 
 
+class CommandUnavailable(FileRejected):
+    """No shell is installed, so nothing ran."""
+
+
 async def terminate(process):
-    try:
-        os.killpg(process.pid, signal.SIGTERM)
-        await asyncio.wait_for(process.wait(), 2)
-    except asyncio.TimeoutError:
-        os.killpg(process.pid, signal.SIGKILL)
-        await process.wait()
-    except ProcessLookupError:
-        pass
+    await compat.terminate(process, jobs.pop(process.pid, None))
+
+
+def shell():
+    if not compat.WINDOWS:
+        return ["/bin/sh", "-c"]
+    # Models write POSIX shell. Use Git's bash when it exists, never WSL's bash.exe from System32.
+    bash = os.environ.get("SHINBOT_SHELL", r"C:\Program Files\Git\bin\bash.exe")
+    if not os.path.isfile(bash):
+        raise CommandUnavailable(
+            "Commands need Git for Windows, which is not installed on this PC. Nothing ran. "
+            "Ask the owner to install it from https://git-scm.com/download/win and restart ShinBot."
+        )
+    return [bash, "-c"]
 
 
 async def command(task, command_text, timeout, cwd=None):
     if not isinstance(command_text, str) or len(command_text) > 20000:
         raise ValueError("Invalid command.")
     process = await asyncio.create_subprocess_exec(
-        "/bin/sh",
-        "-c",
+        *shell(),
         command_text,
         cwd=cwd or ROOT,
         env=child_env(),
+        stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
-        start_new_session=True,
+        **compat.SPAWN_CONTAINED,
         **identity(),
     )
     processes.setdefault(task, set()).add(process)
+    if job := compat.contain(process.pid):
+        jobs[process.pid] = job
     output = bytearray()
 
     async def read():
@@ -144,6 +160,8 @@ async def worker(task, payload, cwd=None):
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-I",
+        "-X",
+        "utf8",
         "-m",
         "shinbot.services.worker",
         cwd=cwd or ROOT,
@@ -151,10 +169,12 @@ async def worker(task, payload, cwd=None):
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
-        start_new_session=True,
+        **compat.SPAWN_CONTAINED,
         **identity(),
     )
     processes.setdefault(task, set()).add(process)
+    if job := compat.contain(process.pid):
+        jobs[process.pid] = job
     try:
         if task in cancelled:
             raise ValueError("Worker cancelled before execution.")
@@ -179,7 +199,7 @@ async def worker(task, payload, cwd=None):
             return output
 
         timeout = (
-            payload["timeout"]
+            payload["timeout"] + compat.WORKER_START_SECONDS
             if payload.get("operation") == "plugin_hook"
             else 360
             if payload.get("operation") == "projects"
@@ -251,10 +271,10 @@ async def stage(payload: dict):
             folder.chmod(0o755)
     marker = directory / ".digest"
     if marker.exists():
-        if marker.read_text() != digest:
+        if marker.read_text("utf-8") != digest:
             raise HTTPException(409, "Immutable package digest changed.")
     else:
-        marker.write_text(digest)
+        marker.write_text(digest, "utf-8")
     marker.chmod(0o444)
     if payload.get("hooks_only") or manifest.kind != "mcp" and not manifest.tools:
         return {"ok": True}
@@ -273,7 +293,7 @@ async def plugin_hook(payload: dict):
     raw = json.loads(files["shinbot-plugin.json"])
     files.update({name: (directory / name).read_bytes() for name in raw["files"]})
     manifest, digest = validate_package(files)
-    if digest != payload["digest"] or digest != (directory / ".digest").read_text():
+    if digest != payload["digest"] or digest != (directory / ".digest").read_text("utf-8"):
         raise HTTPException(409, "Immutable hook package changed.")
     hook = next((h for h in manifest.hooks if h.event == payload["event"]), None)
     if not hook:
@@ -404,7 +424,7 @@ async def execute_workspace(payload: dict):
             manifest_data = json.loads(files["shinbot-plugin.json"])
             files.update({name: (directory / name).read_bytes() for name in manifest_data["files"]})
             manifest, digest = validate_package(files)
-            if digest != (directory / ".digest").read_text():
+            if digest != (directory / ".digest").read_text("utf-8"):
                 raise ValueError("Immutable plugin was modified.")
             secret_values = [
                 environment[key]
@@ -456,6 +476,26 @@ async def projects(payload: dict):
         return await worker("projects", {"operation": "projects", "args": payload})
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/resume")
+async def resume(payload: dict):
+    cancelled.discard(payload["task_id"])
+    return {"resumed": True}
+
+
+@app.post("/uploads")
+async def receive_upload(payload: dict):
+    """Save a file the owner attached to a message, so the bot's file tools can read it."""
+    try:
+        cwd = workspace_path(ROOT, payload["workspace_path"]) if payload.get("workspace_path") else ROOT
+        return await worker(
+            payload["task_id"],
+            {"operation": "file", "tool": "save_upload", "args": {k: payload[k] for k in ("path", "data")}},
+            cwd,
+        )
+    except (ValueError, OSError) as exc:
+        raise HTTPException(400, str(exc)[:1000]) from exc
 
 
 @app.post("/cancel")

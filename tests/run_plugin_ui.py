@@ -7,6 +7,7 @@ import threading
 from pathlib import Path
 
 import uvicorn
+from journey import launch_browser, open_view
 from playwright.sync_api import expect, sync_playwright
 
 from shinbot.app import create_app
@@ -15,6 +16,8 @@ from shinbot.config import Config
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "test-results/plugin-ui"
+PAINT_VIEW = "plugin/paint/canvas"
+PAINT = f'.sidebar [data-view="{PAINT_VIEW}"]'
 
 
 def main():
@@ -50,15 +53,15 @@ def main():
         thread.start()
         try:
             with sync_playwright() as p:
-                browser = p.chromium.launch()
+                browser = launch_browser(p)
                 context = browser.new_context(viewport={"width": 1440, "height": 1000})
                 context.add_cookies([{"name": "shinbot_session", "value": session, "url": origin}])
                 page = context.new_page()
                 errors = []
                 page.on("pageerror", lambda e: errors.append(str(e)))
                 page.goto(origin)
-                expect(page.get_by_role("button", name="Paint", exact=True)).to_have_count(0)
-                page.get_by_role("button", name="Plugins", exact=True).click()
+                expect(page.locator(PAINT)).to_have_count(0)
+                open_view(page, "plugins")
 
                 def activate(name):
                     tile = page.locator(".plugin-tile").filter(
@@ -71,7 +74,7 @@ def main():
                     page.get_by_role("button", name="Enable plugin", exact=True).click()
 
                 activate("Paint")
-                page.get_by_role("button", name="Paint", exact=True).click()
+                open_view(page, PAINT_VIEW)
                 canvas = page.get_by_label("Drawing canvas")
                 expect(canvas).to_be_visible()
                 box = canvas.bounding_box()
@@ -84,24 +87,24 @@ def main():
                 expect(page.locator("#toast")).to_have_text("Drawing saved.")
                 page.screenshot(path=str(OUT / "paint-light.png"))
                 page.reload()
-                page.get_by_role("button", name="Paint", exact=True).click()
+                open_view(page, PAINT_VIEW)
                 page.wait_for_function(
                     '(saved)=>document.querySelector("canvas")?.toDataURL()===saved', arg=before
                 )
-                page.get_by_role("button", name="Plugins", exact=True).click()
+                open_view(page, "plugins")
                 activate("Ocean theme")
                 page.wait_for_function(
                     '() => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()==="#006d77"'
                 )
                 activate("Workflow hooks")
-                page.get_by_role("button", name="Chat", exact=True).click()
+                open_view(page, "chat")
                 expect(page.locator('[data-plugin-slot="composer-actions"] button')).to_have_text("Review")
                 page.get_by_role("button", name="Review", exact=True).click()
                 expect(page.get_by_role("textbox", name="Message ShinBot", exact=True)).to_have_value(
                     "Review the current changes. Check correctness, risks and missing tests."
                 )
                 expect(page.locator('[data-plugin-slot="composer-actions"] button')).to_have_count(1)
-                page.get_by_role("button", name="Paint", exact=True).click()
+                open_view(page, PAINT_VIEW)
                 expect(canvas).to_be_visible()
                 page.wait_for_function(
                     '(saved)=>document.querySelector("canvas")?.toDataURL()===saved', arg=before
@@ -114,22 +117,22 @@ def main():
                     "() => getComputedStyle(document.querySelector('.profile-button')).color === getComputedStyle(document.body).color"
                 )
                 page.screenshot(path=str(OUT / "paint-dark-theme.png"))
-                page.get_by_role("button", name="Plugins", exact=True).click()
+                open_view(page, "plugins")
                 for name in ("Paint", "Ocean theme", "Workflow hooks"):
                     tile = page.locator(".plugin-tile").filter(
                         has=page.get_by_role("heading", name=name, exact=True)
                     )
                     tile.get_by_role("button", name="Disable", exact=True).click()
                     expect(tile.get_by_text("Disabled", exact=True)).to_be_visible()
-                expect(page.get_by_role("button", name="Paint", exact=True)).to_have_count(0)
+                expect(page.locator(PAINT)).to_have_count(0)
                 expect(page.locator("link[data-plugin]")).to_have_count(0)
-                page.get_by_role("button", name="Chat", exact=True).click()
+                open_view(page, "chat")
                 expect(page.locator('[data-plugin-slot="composer-actions"] button')).to_have_count(0)
                 core.plugins.activate("paint", "1.0.0")
                 core.plugins.activate("ocean-theme", "1.0.0")
                 core.plugins.activate("workflow-hooks", "1.0.0")
                 page.goto(origin + "/?extensions=off")
-                expect(page.get_by_role("button", name="Paint", exact=True)).to_have_count(0)
+                expect(page.locator(PAINT)).to_have_count(0)
                 expect(page.locator("link[data-plugin]")).to_have_count(0)
                 assert not errors, errors
                 browser.close()

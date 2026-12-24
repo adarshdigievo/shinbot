@@ -2,7 +2,6 @@
 
 import asyncio
 import base64
-import fcntl
 import json
 import os
 import re
@@ -12,6 +11,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import HTTPException
+
+from .. import compat
 
 
 def enabled():
@@ -29,7 +30,7 @@ def user_options():
             "group": int(os.getenv("SHINBOT_WORKSPACE_GID", "1001")),
             "extra_groups": [],
         }
-        if os.getuid() == 0
+        if compat.is_root()
         else {}
     )
 
@@ -42,7 +43,7 @@ def owner():
     if not enabled():
         return None
     path = state_path() / "owner.json"
-    return json.loads(path.read_text()) if path.exists() else None
+    return json.loads(path.read_text("utf-8")) if path.exists() else None
 
 
 def set_owner(value):
@@ -52,7 +53,7 @@ def set_owner(value):
     root.mkdir(parents=True, exist_ok=True)
     path = root / "owner.json"
     temp = root / "owner.tmp"
-    temp.write_text(json.dumps(value))
+    temp.write_text(json.dumps(value), "utf-8")
     temp.replace(path)
 
 
@@ -65,7 +66,7 @@ async def access(*, human=False):
     root.mkdir(parents=True, exist_ok=True)
     with (root / "access.lock").open("a") as file:
         try:
-            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            compat.lock(file, blocking=False)
         except BlockingIOError:
             raise HTTPException(423, "The computer is finishing an action. Try again shortly.") from None
         try:
@@ -73,7 +74,7 @@ async def access(*, human=False):
                 raise HTTPException(423, "You have control of the computer. Hand it back to resume the bot.")
             yield
         finally:
-            fcntl.flock(file, fcntl.LOCK_UN)
+            compat.unlock(file)
 
 
 async def run(*args, input=None):
@@ -98,7 +99,7 @@ async def run(*args, input=None):
 
 async def capture():
     with tempfile.TemporaryDirectory(prefix="shinbot-screen-") as temp:
-        if os.getuid() == 0:
+        if compat.is_root():
             os.chown(
                 temp,
                 int(os.getenv("SHINBOT_WORKSPACE_UID", "1001")),

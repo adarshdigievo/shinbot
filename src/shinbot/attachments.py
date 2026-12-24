@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from .db import uid
+from .errors import Conflict, NotFound
 
 MAX_FILE_BYTES = 10_000_000
 
@@ -74,6 +75,14 @@ class FileStore:
             "preview": bool(preview),
         }
 
+    def release(self, db, digest):
+        """Delete a stored file once no chat refers to it."""
+        if not db.one(
+            "SELECT 1 FROM uploads WHERE digest=? UNION ALL SELECT 1 FROM attachments WHERE digest=? LIMIT 1",
+            (digest, digest),
+        ):
+            self.path(digest).unlink(missing_ok=True)
+
     def export(self, digest):
         with self.path(digest).open("rb") as source:
             data = source.read(MAX_FILE_BYTES + 1)
@@ -88,6 +97,100 @@ def attachment_view(row):
         "preview": bool(row["preview"]),
         "url": f"/api/tasks/{row['task_id']}/attachments/{row['id']}",
     }
+
+
+def upload_view(row):
+    return {
+        **{key: row[key] for key in ("id", "name", "size", "mime_type", "created")},
+        "preview": bool(row["preview"]),
+        "url": f"/api/uploads/{row['id']}",
+    }
+
+
+def workspace_name(row):
+    """Where the bot finds an uploaded file. Names that a system or shell would misread are simplified."""
+    # Shortened first: what is left of a long name can be one of the names below.
+    name = re.sub(r"[^\w.()\- ]+", "_", row["name"]).strip(" .")[-120:].strip(" .") or "file"
+    # Windows opens a device for these names, whatever follows the first dot.
+    if re.match(r"(con|prn|aux|nul|(com|lpt)[0-9¹²³])\s*(\.|$)", name, re.I):
+        name = "_" + name
+    return f"uploads/{row['id'][:8]}/{name}"
+
+
+class Uploads:
+    """Files the owner attaches to a message. They wait here until the message is sent."""
+
+    LIMIT = 10
+
+    def __init__(self, db, files):
+        self.db, self.files = db, files
+
+    def add(self, name, data):
+        if not data:
+            raise ValueError("This file is empty.")
+        saved = self.files.put(data, name)
+        key = uid()
+        self.db.execute(
+            "INSERT INTO uploads VALUES (?,NULL,NULL,?,?,?,?,?,?)",
+            (
+                key,
+                saved["digest"],
+                saved["name"],
+                saved["mime_type"],
+                saved["size"],
+                int(saved["preview"]),
+                time.time(),
+            ),
+        )
+        return upload_view(self.get(key))
+
+    def get(self, key):
+        row = self.db.one("SELECT * FROM uploads WHERE id=?", (key,))
+        if not row:
+            raise NotFound("This file is no longer available. Attach it again.")
+        return row
+
+    def discard(self, key):
+        """Drop a file the owner removed from an unsent message."""
+        row = self.get(key)
+        if row["message_id"]:
+            raise Conflict("This file was already sent.")
+        self.db.execute("DELETE FROM uploads WHERE id=? AND message_id IS NULL", (key,))
+        self.files.release(self.db, row["digest"])
+
+    def claim(self, sql, keys, task_id, message_id):
+        if len(keys) > self.LIMIT or len(set(keys)) != len(keys):
+            raise ValueError(f"Attach up to {self.LIMIT} files to one message.")
+        for key in keys:
+            if not sql.execute(
+                "UPDATE uploads SET task_id=?,message_id=? WHERE id=? AND message_id IS NULL",
+                (task_id, message_id, key),
+            ).rowcount:
+                raise ValueError("An attached file is no longer available. Attach it again.")
+
+    def copy(self, keys):
+        """The same files for another message, when the owner retries one."""
+        copies = []
+        for key in keys:
+            row = self.get(key)
+            copies.append(uid())
+            self.db.execute(
+                "INSERT INTO uploads VALUES (?,NULL,NULL,?,?,?,?,?,?)",
+                (
+                    copies[-1],
+                    *(row[k] for k in ("digest", "name", "mime_type", "size", "preview")),
+                    time.time(),
+                ),
+            )
+        return copies
+
+    def prune(self, age=86400):
+        """Forget files that were attached but never sent."""
+        for row in self.db.all(
+            "SELECT id,digest FROM uploads WHERE message_id IS NULL AND created<?", (time.time() - age,)
+        ):
+            self.db.execute("DELETE FROM uploads WHERE id=? AND message_id IS NULL", (row["id"],))
+            self.files.release(self.db, row["digest"])
 
 
 class Attachments:

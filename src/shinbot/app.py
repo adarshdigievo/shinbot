@@ -1,5 +1,4 @@
 import asyncio
-import fcntl
 import json
 import logging
 import mimetypes
@@ -18,14 +17,17 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from . import __version__, retention, telegram
+from . import __version__, compat, execution, interface, retention, telegram
+from .approvals import describe_action
+from .attachments import MAX_FILE_BYTES
 from .auth import digest, hash_password, require_service, verify_password
 from .bots import BOT_COLORS
 from .chat_options import ApprovalMode, ChatOptions, ThinkingLevel
+from .compat import use_standard_file_types
 from .config import Config
 from .core import Core
 from .db import packed, uid
-from .errors import Conflict, NotFound
+from .errors import Conflict, NotAllowed, NotFound
 from .jobs import schedule_preview, time_zone
 from .notifications import ReadNotifications
 
@@ -38,6 +40,14 @@ class Message(BaseModel):
     request_id: str = Field(default_factory=uid, min_length=1, max_length=128)
     options: ChatOptions | None = None
     mode: Literal["queue", "steer"] = "queue"
+    uploads: list[str] = Field(default_factory=list, max_length=10)
+
+
+class ChatDetails(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str | None = Field(default=None, max_length=160)
+    pinned: bool | None = None
+    archived: bool | None = None
 
 
 class PasswordChange(BaseModel):
@@ -81,7 +91,11 @@ class Preferences(BaseModel):
         return self
 
 
+INTERFACE_READS = {"read", "history", "read_page", "get_data", "set_data"}
+
+
 def create_app(config: Config | None = None):
+    use_standard_file_types()
     config = config or Config()
     core = Core(config)
 
@@ -89,11 +103,13 @@ def create_app(config: Config | None = None):
     async def lifespan(app):
         owner = (config.data / "control.lock").open("a")
         try:
-            fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            compat.lock(owner, blocking=False)
         except BlockingIOError:
             owner.close()
             raise RuntimeError("Another ShinBot control process owns this data directory.")
         core.recover()
+        core.uploads.prune()
+        compat.stop_with_parent()
         worker = asyncio.create_task(core.coordinator.run()) if config.coordinate else None
         releases = asyncio.create_task(core.updates.run()) if config.coordinate else None
         cleanup = asyncio.create_task(retention.run(core.db)) if config.coordinate else None
@@ -133,14 +149,22 @@ def create_app(config: Config | None = None):
             length = int(request.headers.get("content-length", "0"))
         except ValueError:
             return JSONResponse({"detail": "Invalid content length."}, status_code=400)
-        if length > 3_000_000:
-            return JSONResponse({"detail": "Request exceeds 3 MB."}, status_code=413)
+        limit, size = 3_000_000, "3 MB"
+        if request.url.path == "/api/uploads" and request.method == "POST":
+            # Only a signed-in owner may make the gateway hold a whole file.
+            try:
+                core.auth.require(request)
+                limit, size = MAX_FILE_BYTES, "10 MB"
+            except HTTPException as exc:
+                return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+        if length > limit:
+            return JSONResponse({"detail": f"Request exceeds {size}."}, status_code=413)
         if request.method in {"POST", "PUT", "PATCH"}:
             content = bytearray()
             async for chunk in request.stream():
                 content.extend(chunk)
-                if len(content) > 3_000_000:
-                    return JSONResponse({"detail": "Request exceeds 3 MB."}, status_code=413)
+                if len(content) > limit:
+                    return JSONResponse({"detail": f"Request exceeds {size}."}, status_code=413)
             request._body = bytes(content)
         response = await call_next(request)
         response.headers.update(
@@ -149,11 +173,19 @@ def create_app(config: Config | None = None):
                 "Referrer-Policy": "no-referrer",
                 "X-Frame-Options": "DENY",
                 "Cache-Control": "no-store",
-                "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
+                "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'",
             }
         )
-        if re.fullmatch(r"/api/tasks/[^/]+/attachments/[^/]+", request.url.path):
+        if response.status_code in {200, 304} and re.fullmatch(r"/static/.+\.(png|svg|ttf)", request.url.path):
+            # Pictures drawn again on every render would flash empty if each one were fetched again.
+            response.headers["Cache-Control"] = "private, max-age=3600"
+        if re.fullmatch(r"/api/(tasks/[^/]+/attachments|uploads)/[^/]+", request.url.path):
             response.headers["Content-Security-Policy"] = "sandbox; default-src 'none'"
+        elif re.fullmatch(r"/api/interface/pages/[^/]+", request.url.path) and response.status_code == 200:
+            # Bot-written pages run in a frame of this app, cut off from the network and the account.
+            response.headers["Content-Security-Policy"] = interface.PAGE_POLICY
+            response.headers["X-Frame-Options"] = "SAMEORIGIN"
+            response.headers["X-DNS-Prefetch-Control"] = "off"
         return response
 
     from fastapi.exceptions import RequestValidationError
@@ -174,8 +206,10 @@ def create_app(config: Config | None = None):
     @app.exception_handler(ValueError)
     @app.exception_handler(NotFound)
     @app.exception_handler(Conflict)
+    @app.exception_handler(NotAllowed)
     async def value_error(request, exc):
-        status = 404 if isinstance(exc, NotFound) else 409 if isinstance(exc, Conflict) else 400
+        kinds = {NotFound: 404, Conflict: 409, NotAllowed: 403}
+        status = next((code for kind, code in kinds.items() if isinstance(exc, kind)), 400)
         return JSONResponse({"detail": str(exc)[:1000]}, status_code=status)
 
     @app.exception_handler(TypeError)
@@ -189,7 +223,9 @@ def create_app(config: Config | None = None):
             or (isinstance(exc, sqlite3.Error) and "binding parameter" not in str(exc))
         ):
             raise exc
-        log.warning("Rejected %s %s: a field has the wrong type.", request.method, request.url.path, exc_info=exc)
+        log.warning(
+            "Rejected %s %s: a field has the wrong type.", request.method, request.url.path, exc_info=exc
+        )
         return JSONResponse({"detail": "Missing or invalid request field."}, status_code=400)
 
     @app.exception_handler(ValidationError)
@@ -232,7 +268,9 @@ def create_app(config: Config | None = None):
         directory = Path(__file__).parent / "bundled" / "templates" / "templates"
         import json
 
-        return {"templates": [json.loads(p.read_text()) for p in sorted(directory.glob("*/template.json"))]}
+        return {
+            "templates": [json.loads(p.read_text("utf-8")) for p in sorted(directory.glob("*/template.json"))]
+        }
 
     @app.get("/auth/status")
     async def auth_status(request: Request):
@@ -277,6 +315,35 @@ def create_app(config: Config | None = None):
             bridge = core.provider_login.require_bridge(code)
             return await core.provider_login.respond({"id": bridge["id"], "cancel": True})
         raise HTTPException(404)
+
+    @app.post("/auth/desktop")
+    async def desktop_session(request: Request, payload: dict):
+        """Sign in the window of the desktop app that started this gateway."""
+        if request.headers.get("origin") not in {None, config.origin}:
+            raise HTTPException(403, "Untrusted request origin.")
+        if len(config.desktop_token) < 32:
+            raise HTTPException(404)
+        require_service(request, config.desktop_token)
+        current = core.db.setting("password")
+        if current is None:
+            # Nobody types this password: the app holds the only way in until the owner sets one.
+            current = await asyncio.to_thread(hash_password, uid() + uid())
+            zone = payload.get("timezone")
+            try:
+                time_zone(zone)
+            except (ValueError, TypeError):
+                zone = "UTC"
+            core.db.set("preferences", {**core.db.setting("preferences"), "timezone": zone})
+            core.db.set("password", current)
+        response = JSONResponse({"ok": True})
+        response.set_cookie(
+            "shinbot_session",
+            core.auth.session(verified=current),
+            httponly=True,
+            samesite="strict",
+            max_age=86400 * 7,
+        )
+        return response
 
     @app.post("/auth/login")
     async def login(request: Request, payload: dict):
@@ -346,14 +413,20 @@ def create_app(config: Config | None = None):
         peer, token = core.auth.client(request), core.auth.require(request)
         async with core.auth.attempt(peer):
             saved = core.db.setting("password")
-            if len(change.current) > 256 or not await asyncio.to_thread(verify_password, change.current, saved):
-                await core.auth.failed(peer, 403, "Current password is incorrect. Your password was not changed.")
+            if len(change.current) > 256 or not await asyncio.to_thread(
+                verify_password, change.current, saved
+            ):
+                await core.auth.failed(
+                    peer, 403, "Current password is incorrect. Your password was not changed."
+                )
         encoded = await asyncio.to_thread(hash_password, change.new)
         with core.db.transaction() as db:
             # Hashing runs off the event loop, so another device or a host reset may have won meanwhile.
             current = db.execute("SELECT value FROM settings WHERE key='password'").fetchone()
             if not current or json.loads(current["value"]) != saved:
-                raise Conflict("Your password was just changed somewhere else. Sign in again with the new one.")
+                raise Conflict(
+                    "Your password was just changed somewhere else. Sign in again with the new one."
+                )
             db.execute("UPDATE settings SET value=? WHERE key='password'", (packed(encoded),))
             # Everyone else signs in again; this device stays signed in.
             db.execute("DELETE FROM sessions WHERE hash<>?", (digest(token),))
@@ -370,7 +443,25 @@ def create_app(config: Config | None = None):
             "preferences": core.db.setting("preferences"),
             "marketplace": "adarshdigievo/shinbot-official-plugins",
             "updates": core.updates.snapshot(),
+            "code": code_setting(),
         }
+
+    def code_setting():
+        # Only the desktop app runs a bot's code outside a container, so only it has this choice.
+        return {
+            "choice": execution.desktop_app(),
+            "allowed": execution.code_allowed(core.db),
+            "computer": execution.computer_name(),
+        }
+
+    @api.put("/settings/code")
+    async def save_code_setting(payload: dict):
+        if not execution.desktop_app():
+            raise HTTPException(409, "This installation runs code in its Computer service already.")
+        if not isinstance(payload.get("allowed"), bool):
+            raise HTTPException(400, "Choose whether bots may run code on this computer.")
+        core.db.set(execution.SETTING, payload["allowed"])
+        return code_setting()
 
     @api.get("/updates")
     async def updates():
@@ -439,6 +530,66 @@ def create_app(config: Config | None = None):
                 "Content-Security-Policy": "sandbox; default-src 'none'",
             },
         )
+
+    @api.post("/uploads")
+    async def upload(request: Request, name: str = Query(min_length=1, max_length=180)):
+        return await asyncio.to_thread(core.uploads.add, name, await request.body())
+
+    @api.get("/uploads/{upload_id}")
+    async def uploaded_file(upload_id: str, download: bool = False):
+        row = core.uploads.get(upload_id)
+        path = core.attachments.files.path(row["digest"])
+        if not path.is_file():
+            raise HTTPException(404, "This file is missing.")
+        inline = bool(row["preview"]) and not download
+        return FileResponse(
+            path,
+            filename=row["name"],
+            media_type=row["mime_type"] if inline else "application/octet-stream",
+            content_disposition_type="inline" if inline else "attachment",
+        )
+
+    @api.delete("/uploads/{upload_id}")
+    async def discard_upload(upload_id: str):
+        core.uploads.discard(upload_id)
+        return {"ok": True}
+
+    @api.get("/interface")
+    def read_interface():
+        return core.interface.snapshot()
+
+    @api.post("/interface")
+    def change_interface(payload: dict):
+        result = core.interface.tool(payload)
+        return (
+            result
+            if payload.get("operation") in INTERFACE_READS
+            else {**result, "interface": core.interface.snapshot()}
+        )
+
+    # Two sheets: the page pauses the custom one while an approval is on screen.
+    @api.get("/interface/theme.css")
+    def interface_theme():
+        return Response(core.interface.theme_css(), media_type="text/css")
+
+    @api.get("/interface/custom.css")
+    def interface_custom_styles():
+        return Response(core.interface.custom_css(), media_type="text/css")
+
+    @api.put("/interface/pages/{page_id}/access")
+    def interface_page_access(page_id: str, payload: dict):
+        return core.interface.share(page_id, payload.get("digest"), payload.get("names"))
+
+    @api.get("/interface/pages/{page_id}/shared/{name}")
+    def interface_page_reads(page_id: str, name: str, v: str = ""):
+        return core.interface.shared(page_id, v, name)
+
+    @api.get("/interface/pages/{page_id}")
+    def interface_page(page_id: str, v: str = ""):
+        page, html = core.interface.page(page_id)
+        if v and v != page["digest"]:
+            raise Conflict("This page has changed. Reload ShinBot to see the new version.")
+        return Response(interface.document(page, html), media_type="text/html")
 
     @api.post("/recovery/release")
     async def release_recovery(payload: dict):
@@ -513,8 +664,11 @@ def create_app(config: Config | None = None):
         )
 
     @api.get("/tasks")
-    async def tasks():
-        return core.db.all("SELECT * FROM tasks ORDER BY updated DESC LIMIT 200")
+    async def tasks(archived: bool = False):
+        return core.db.all(
+            "SELECT * FROM tasks WHERE archived=? ORDER BY pinned DESC,updated DESC LIMIT 200",
+            (int(archived),),
+        )
 
     @api.get("/tasks/search")
     async def search_tasks(
@@ -536,7 +690,12 @@ def create_app(config: Config | None = None):
         if options:
             await validate_chat_options(options, bot_id=message.bot_id)
         result = await asyncio.to_thread(
-            core.tasks.create_request, message.content, message.request_id, message.bot_id, options
+            core.tasks.create_request,
+            message.content,
+            message.request_id,
+            message.bot_id,
+            options,
+            message.uploads,
         )
         core.coordinator.wake.set()
         return result
@@ -593,11 +752,101 @@ def create_app(config: Config | None = None):
 
     @api.post("/tasks/{task_id}/messages")
     async def message(task_id: str, message: Message):
+        await core.reopen(task_id)
         result = await asyncio.to_thread(
-            core.tasks.message, task_id, message.content, message.request_id, message.mode
+            core.tasks.message, task_id, message.content, message.request_id, message.mode, message.uploads
         )
         core.coordinator.wake.set()
         return result
+
+    @api.post("/tasks/{task_id}/retry")
+    async def retry_message(task_id: str, payload: dict):
+        request_id = payload.get("request_id")
+        if not isinstance(request_id, str) or not 1 <= len(request_id) <= 128:
+            raise HTTPException(400, "Send a request ID.")
+        await core.reopen(task_id)
+        result = await asyncio.to_thread(core.tasks.retry, task_id, request_id)
+        core.coordinator.wake.set()
+        return result
+
+    @api.patch("/tasks/{task_id}")
+    async def organize_task(task_id: str, details: ChatDetails):
+        return core.tasks.organize(task_id, **details.model_dump())
+
+    @api.delete("/tasks/{task_id}")
+    async def delete_task(task_id: str):
+        await asyncio.to_thread(core.tasks.delete, task_id)
+        return {"ok": True}
+
+    @api.get("/tasks/{task_id}/stream")
+    async def task_stream(task_id: str, request: Request):
+        """The reply as it is written, and a `change` event when the saved chat should be read again."""
+        core.tasks.detail(task_id)
+        events = asyncio.Queue(maxsize=100)
+
+        def signature():
+            return core.db.one(
+                "SELECT t.status,t.wait_reason,t.error,t.title,t.approval_mode,t.model,"
+                "(SELECT group_concat(id||status||mode||coalesce(started,'')) FROM messages WHERE task_id=t.id) AS messages,"
+                "(SELECT group_concat(id||status) FROM actions WHERE task_id=t.id) AS actions "
+                "FROM tasks t WHERE t.id=?",
+                (task_id,),
+            )
+
+        async def changes():
+            previous = await asyncio.to_thread(signature)
+            await events.put(("change", "{}"))
+            while True:
+                await asyncio.sleep(0.4)
+                current = await asyncio.to_thread(signature)
+                if current != previous:
+                    previous = current
+                    await events.put(("change", "{}"))
+                if current is None:
+                    return
+
+        async def reply():
+            # A chat has no runtime conversation until its first message is dispatched.
+            headers = {"Authorization": f"Bearer {config.service_token}"}
+            async with httpx.AsyncClient(trust_env=False, timeout=httpx.Timeout(10, read=60)) as client:
+                while True:
+                    with suppress(httpx.HTTPError):
+                        url = f"{config.runtime_url}/v1/tasks/{task_id}/stream"
+                        async with client.stream("GET", url, headers=headers) as response:
+                            if response.status_code == 200:
+                                async for line in response.aiter_lines():
+                                    if line.startswith("data: "):
+                                        await events.put(("progress", line[6:]))
+                    await asyncio.sleep(0.7)
+
+        async def stream():
+            workers = [asyncio.create_task(changes())]
+            if config.coordinate:
+                workers.append(asyncio.create_task(reply()))
+            try:
+                checked = 0
+                while not compat.stopping.is_set():
+                    if time.monotonic() - checked > 5:
+                        checked = time.monotonic()
+                        try:
+                            core.auth.require(request)
+                        except HTTPException:
+                            break
+                    try:
+                        name, data = await asyncio.wait_for(events.get(), 1)
+                        yield f"event: {name}\ndata: {data}\n\n"
+                    except TimeoutError:
+                        if await request.is_disconnected():
+                            break
+                        yield ": alive\n\n"
+            finally:
+                for worker in workers:
+                    worker.cancel()
+                await asyncio.gather(*workers, return_exceptions=True)
+
+        return StreamingResponse(
+            stream(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"}
+        )
 
     @api.post("/tasks/{task_id}/messages/{message_id}/steer")
     async def steer_message(task_id: str, message_id: str):
@@ -625,24 +874,44 @@ def create_app(config: Config | None = None):
     async def read_notifications(payload: ReadNotifications):
         return core.notifications.read(payload)
 
+    def waiting_approvals():
+        rows = core.db.all(
+            "SELECT a.id,a.task_id,a.tool,a.args,a.status,a.error,a.expires,a.created,t.title AS chat,t.bot_id,"
+            "r.reason,r.once_only FROM actions a JOIN tasks t ON t.id=a.task_id "
+            "LEFT JOIN action_reviews r ON r.action_id=a.id "
+            "WHERE a.status IN ('pending','uncertain') ORDER BY a.created"
+        )
+        for row in rows:
+            args = row.pop("args")
+            row["description"] = describe_action(row["tool"], json.loads(args))
+        return rows
+
     @api.get("/events")
     async def events(request: Request):
         async def stream():
             previous = None
-            while not await request.is_disconnected():
+            while not compat.stopping.is_set() and not await request.is_disconnected():
                 try:
                     core.auth.require(request)
                 except HTTPException:
                     break
                 data = {
                     "tasks": core.db.all(
-                        "SELECT id,title,status,updated,bot_id FROM tasks ORDER BY updated DESC LIMIT 100"
+                        "SELECT id,title,status,updated,bot_id,pinned,source,wait_reason FROM tasks "
+                        "WHERE archived=0 ORDER BY pinned DESC,updated DESC LIMIT 100"
                     ),
-                    "approvals": core.db.all(
-                        "SELECT id,task_id,tool,args,status,expires FROM actions WHERE status IN ('pending','uncertain') ORDER BY created"
-                    ),
+                    "approvals": waiting_approvals(),
+                    "interface": [
+                        core.interface.head(),
+                        core.db.setting("interface-data"),
+                        core.db.setting("interface-access"),
+                    ],
                     "events": core.db.all("SELECT * FROM events ORDER BY id DESC LIMIT 30"),
                     "notifications": core.notifications.snapshot(),
+                    "bots": core.db.one(
+                        "SELECT (SELECT count(*) FROM bots WHERE archived=0) AS active,"
+                        "(SELECT max(updated) FROM bots) AS updated,(SELECT count(*) FROM bot_groups) AS groups"
+                    ),
                 }
                 encoded = packed(data)
                 if encoded != previous:

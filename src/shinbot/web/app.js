@@ -1,40 +1,46 @@
 import {renderAttachment} from './attachments.js?v=20261101-desktop-1';
-import {browserSettings, browserAvailability} from './browser-settings.js?v=20261114-review-1';
-import {chatSearch} from './chat-search.js?v=20261028-workspace-2';
+import {browserSettings, browserAvailability} from './browser-settings.js?v=20261223-redesign-1';
+import {chatSearch} from './chat-search.js?v=20261223-redesign-1';
 import {chatInspector} from './chat-inspector.js?v=20261028-workspace-2';
-import {actionDescription, currentActivity} from './activity.js?v=20261101-desktop-1';
-import {chatControls, effortName, thinkingLevels} from './chat-controls.js?v=20261114-review-2';
+import {actionDescription, currentActivity} from './activity.js?v=20261223-redesign-1';
+import {chatControls, effortName, thinkingLevels} from './chat-controls.js?v=20261223-redesign-1';
 import {nativeBrowserView} from './browser-view.js?v=20261027-background-1';
 import {displayZone, formatTime, messageTimestamp} from './time.js?v=20261101-desktop-1';
 import {computerPreview, browserOwner} from './computer.js?v=20261028-workspace-2';
-import {updatesPanel} from './updates.js?v=20261027-native-1';
+import {bindDesktopUpdates, updatesPanel} from './updates.js?v=20261223-redesign-1';
 import {projectsView} from './projects.js?v=20261114-review-1';
 import {inboxView} from './inbox.js?v=20261114-review-1';
 import {calendarView} from './calendar.js?v=20261114-review-1';
 import {notifications} from './notifications.js?v=20261028-native-1';
 import {submissionIds} from './submissions.js';
 import {githubConnection} from './github-connect.js?v=20261114-review-1';
-import {pluginsView} from './plugins.js?v=20261114-review-1';
-import {pluginHost} from './plugin-host.js?v=20261027-extensions-1';
+import {pluginsView} from './plugins.js?v=20261223-redesign-1';
+import {pluginHost} from './plugin-host.js?v=20261223-redesign-1';
 import {jobsView} from './jobs.js?v=20261114-review-1';
 import {bindComposerKeys} from './composer.js?v=20261114-review-1';
 import {promptSuggestions} from './prompt-suggestions.js?v=20261028-native-1';
-import {conversationOwner, conversationRows, selectConversation, conversationTimeline, conversationSnapshots, queuedMessages} from './conversations.js?v=20261113-sheet-1';
+import {conversationOwner, conversationRows, groupSteps, selectConversation, conversationTimeline, conversationSnapshots, queuedMessages} from './conversations.js?v=20261223-redesign-1';
+import {approvalCard, bindApprovals} from './approvals.js?v=20261223-redesign-1';
+import {commandList, commandMenu, resolveCommand} from './commands.js?v=20261223-redesign-1';
+import {composerFiles, uploadChips} from './composer-files.js?v=20261223-redesign-1';
+import {appearancePanel, arrangeNavigation, bindAppearance, customInterface, swatch} from './interface.js?v=20261223-redesign-1';
+import {homeView, needsYou} from './home.js?v=20261223-redesign-1';
+import {liveChat} from './live.js?v=20261223-redesign-1';
+import {openMenu} from './menu.js?v=20261223-redesign-1';
 let submissionStorage;try{submissionStorage=sessionStorage;}catch{}
 const pendingSubmission=submissionIds(submissionStorage);
-const homeHelpKey='shinbot.home-help-dismissed';
-let homeHelpDismissed=false;try{homeHelpDismissed=localStorage.getItem(homeHelpKey)==='true';}catch{}
 const root = document.querySelector('#app');
 const setupToken=new URLSearchParams(location.hash.slice(1)).get('setup')||'';
 if(setupToken)history.replaceState(null,'',location.pathname);
-const state = {view:'home',bot:'default',chatFilter:'all',bots:[],groups:[],colors:[],task:null,tasks:[],settings:null,providers:[],stream:null,interval:null,rfb:null,selectedNote:null,pendingTemplate:null,navigation:0,activeTask:null,checkingSession:false,settingsTab:"workspace",drafts:loadDrafts(),chatChoices:{},notebookTab:"notes",noteDrafts:{},settingsEdits:{}};
+const state = {view:'home',bot:'default',chatFilter:'all',bots:[],groups:[],colors:[],task:null,tasks:[],settings:null,providers:[],stream:null,interval:null,rfb:null,selectedNote:null,pendingTemplate:null,navigation:0,activeTask:null,checkingSession:false,settingsTab:"workspace",drafts:loadDrafts(),chatChoices:{},notebookTab:"notes",noteDrafts:{},settingsEdits:{},files:{},approvals:[]};
+const desktopApp=window.shinbotDesktop?.mode==='local';
 // Unsent messages survive a reload or an expired session in this tab. Signing out clears them.
 function loadDrafts(){try{const saved=JSON.parse(sessionStorage.getItem('shinbot.drafts')||'{}');return saved&&typeof saved==='object'&&!Array.isArray(saved)?saved:{};}catch{return {};}}
 function saveDrafts(){for(const key of Object.keys(state.drafts))if(!state.drafts[key])delete state.drafts[key];try{const text=JSON.stringify(state.drafts);if(text.length<400000)sessionStorage.setItem('shinbot.drafts',text);}catch{}}
-function clearDrafts(){state.drafts={};state.noteDrafts={};state.settingsEdits={};state.renderedDraftKey=null;try{sessionStorage.removeItem('shinbot.drafts');}catch{}}
+function clearDrafts(){state.drafts={};state.files={};state.noteDrafts={};state.settingsEdits={};state.renderedDraftKey=null;try{sessionStorage.removeItem('shinbot.drafts');}catch{}}
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $ = selector => document.querySelector(selector);
-const statusNames = {running:'Working',queued:'Queued',waiting:'Needs approval',completed:'Completed',failed:'Failed',cancelled:'Stopped',uncertain:'Needs review',paused:'Paused',ready:'Ready',preparing:'Setting up',archiving:'Archiving',archived:'Archived',abandoned:'Unused'};
+const statusNames = {running:'Working',queued:'Queued',waiting:'Waiting',completed:'Completed',failed:'Failed',cancelled:'Stopped',uncertain:'Needs review',paused:'Paused',ready:'Ready',preparing:'Setting up',archiving:'Archiving',archived:'Archived',abandoned:'Unused'};
 const badge = (status,label) => `<span class="pill ${escape(status)}" data-status="${escape(status)}">${escape(label||statusNames[status]||status)}</span>`;
 const date = value => formatTime(value,state.settings?.timezone);
 // Stored tool arguments are JSON. Anything else is shown as it is rather than breaking the page.
@@ -123,38 +129,49 @@ function timezoneField(value){const zones=Intl.supportedValuesOf?.('timeZone')||
 const icon = name => `<span class="icon icon-${name}" aria-hidden="true"></span>`;
 const botColor = bot => state.colors.includes(bot?.profile?.color) ? bot.profile.color : 'blue';
 const avatar = (classes='',bot=null) => `<span class="mascot ${classes}${bot?' bot-identity bot-color-'+botColor(bot):''}"${bot?' data-bot-color="'+botColor(bot)+'"':''} aria-hidden="true"><img data-brand src="/static/brand/shinbot-icon.png?v=20261028" alt="" width="256" height="256"></span>`;
-const appearanceModes = Object.entries(window.ShinBotTheme.themes).map(([id,t])=>[id,id==='system'?'monitor':t.mode==='dark'?'moon':'sun',t.name,t.description]);
+const appearanceModes = [['system','monitor','System'],['light','sun','Light'],['dark','moon','Dark']];
 function appearancePicker(){return `<label class="appearance-picker">${icon('sun')}<span class="sr-only">Appearance</span><select aria-label="Appearance" data-appearance-control>${appearanceModes.map(([value,,label])=>`<option value="${value}" ${window.ShinBotTheme.preference===value?'selected':''}>${label}</option>`).join('')}</select></label>`;}
-function appearancePanel(){return `<section class="settings-section" id="appearance-panel" data-settings-panel="appearance" role="tabpanel" aria-labelledby="appearance-tab"><h2>Appearance</h2><p class="muted">Choose how ShinBot looks on this device. System follows your device’s light or dark setting.</p><fieldset class="appearance-options"><legend class="sr-only">Color theme</legend>${appearanceModes.map(([value,name,label,description])=>`<label class="appearance-option"><input type="radio" name="appearance" value="${value}" data-appearance-control ${window.ShinBotTheme.preference===value?'checked':''}><span class="theme-swatches swatches-${value}" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>${label}<small>${description}</small></span></label>`).join('')}</fieldset><p class="hint" data-appearance-status role="status">Changes apply immediately and are saved in this browser.</p><label class="checkbox-row"><input type="checkbox" data-home-help ${homeHelpDismissed?'':'checked'}>Show getting-started tips on Home</label></section>`;}
 document.addEventListener('change',event=>{if(!event.target.matches('[data-appearance-control]'))return;const saved=window.ShinBotTheme.set(event.target.value);document.querySelectorAll('[data-appearance-status]').forEach(el=>el.textContent=saved?'Appearance saved in this browser.':'Appearance changed for this visit. Browser storage is unavailable, so it may reset when you reload.');if(!saved&&!$('[data-appearance-status]'))toast('Appearance changed for this visit. Browser storage is unavailable.');});
-function setHomeHelpDismissed(hidden){
-  homeHelpDismissed=hidden;
-  let saved=true;try{localStorage.setItem(homeHelpKey,String(hidden));}catch{saved=false;}
-  if(hidden){const banner=$('.home-help');const focused=banner?.contains(document.activeElement);banner?.remove();if(focused)($('#page [data-open-bot]')||$('#new-bot'))?.focus();}
-  return saved;
-}
-document.addEventListener('change',event=>{if(!event.target.matches('[data-home-help]'))return;if(!setHomeHelpDismissed(!event.target.checked))toast('Changed for this visit. Your browser could not save this choice.');});
-window.addEventListener('storage',event=>{if(event.key!==homeHelpKey&&event.key!==null)return;homeHelpDismissed=event.newValue==='true';const choice=$('[data-home-help]');if(choice)choice.checked=!homeHelpDismissed;if(state.view==='home'&&$('#page'))renderHome().catch(error=>toast(error.message));});
 // Popover menus built on <details> close on an outside press, when focus leaves, on Escape, and after a choice.
-const menuSelector='#conversation-menu,.plugin-tools-menu';
+const menuSelector='.plugin-tools-menu';
 function closeMenus(focus=false,except=null){let closed=false;document.querySelectorAll(menuSelector).forEach(menu=>{if(!menu.open||menu===except)return;menu.open=false;closed=true;if(focus)menu.querySelector('summary').focus();});return closed;}
-const closeConversationMenu=closeMenus;
 document.addEventListener('pointerdown',event=>{closeMenus(false,event.target.closest(menuSelector));});
 document.addEventListener('focusin',event=>{closeMenus(false,event.target.closest(menuSelector));});
 document.addEventListener('click',event=>{const menu=event.target.closest('.plugin-tools-menu');if(menu&&event.target.closest('button'))menu.open=false;});
 const activeBot = () => state.bots.find(bot=>bot.id===state.bot);
 const botName = () => activeBot()?.name || (state.bot==='default'?'ShinBot':'Unavailable bot');
 const draftKey = () => state.task || 'new:'+state.bot;
-const pages = [['home','house','Home'],['chat','message-circle','Chat'],['computer','monitor','Computer'],['notebook','notebook-pen','Notebook'],['board','columns-3','Board'],['projects','folder-git-2','Projects'],['calendar','clock','Calendar'],['jobs','clock','Jobs'],['plugins','puzzle','Plugins'],['settings','settings','Settings']];
-function visiblePages(){const core=pages.filter(([id])=>!['board','projects','calendar'].includes(id)||(state.installedPlugins||[]).some(p=>p.id===(id==='board'?'kanban':id)&&p.status==='active'));const index=core.findIndex(([id])=>id==='plugins');return [...core.slice(0,index),...extensionsUI.pages(),...core.slice(index)];}
-function markActivePage(){document.querySelectorAll('.nav [data-view]').forEach(button=>{const active=button.dataset.view===state.view;button.classList.toggle('active',active);if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');});}
+// Every screen. The Tools group holds the ones that are not opened every day.
+const screens = [
+  {id:'home',icon:'house',label:'Home'},{id:'jobs',icon:'clock',label:'Jobs'},{id:'notebook',icon:'notebook-pen',label:'Notebook'},{id:'bots',icon:'bot',label:'Bots'},
+  {id:'computer',icon:'monitor',label:'Computer',tool:true},{id:'board',icon:'columns-3',label:'Board',tool:true,plugin:'kanban'},{id:'projects',icon:'folder-git-2',label:'Projects',tool:true,plugin:'projects'},
+  {id:'calendar',icon:'calendar-days',label:'Calendar',tool:true,plugin:'calendar'},{id:'plugins',icon:'puzzle',label:'Plugins',tool:true},
+];
+const enabled = id => (state.installedPlugins||[]).some(plugin=>plugin.id===id&&plugin.status==='active');
+function availableScreens(){return [...screens.filter(screen=>!screen.plugin||enabled(screen.plugin)),...interfaceUI.screens(),...extensionsUI.pages().map(([id,icon,label])=>({id,icon,label,tool:true}))];}
+const offSidebar=[{id:'chat',icon:'message-circle',label:'Chat'},{id:'settings',icon:'settings',label:'Settings'}];
+function visiblePages(){return [...availableScreens(),...offSidebar].map(({id,icon,label})=>[id,icon,label]);}
+function markActivePage(){document.querySelectorAll('.sidebar [data-view]').forEach(button=>{const active=button.dataset.view===state.view;button.classList.toggle('active',active);if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');});}
+const toolsKey='shinbot.tools-open';
+let toolsOpen=false;try{toolsOpen=localStorage.getItem(toolsKey)==='true';}catch{}
+function navigationMarkup(){
+  const {main,tools}=arrangeNavigation(availableScreens(),interfaceUI.off?{}:interfaceUI.current.layout);
+  const item=screen=>`<button data-view="${escape(screen.id)}">${icon(screen.icon)}<span>${escape(screen.label)}</span></button>`;
+  const open=toolsOpen||tools.some(screen=>screen.id===state.view);
+  return main.map(item).join('')+(tools.length?`<button type="button" class="tools-toggle" data-view-group="tools" aria-expanded="${open}" aria-controls="sidebar-tools">${icon('chevron-right')}<span>Tools</span></button><div class="nav-tools" id="sidebar-tools" ${open?'':'hidden'}>${tools.map(item).join('')}</div>`:'');
+}
 // The list is rebuilt only when its pages change, so a focused item keeps focus.
 async function refreshPluginNavigation(installed){
   state.installedPlugins=installed;
   await extensionsUI.sync();
-  const nav=$('.nav');if(!nav)return;
-  if(updateSidebarList(nav,visiblePages().map(([id,name,label])=>`<button data-view="${escape(id)}">${icon(name)}<span>${escape(label)}</span></button>`).join(''),'view'))nav.querySelectorAll('[data-view]').forEach(button=>button.onclick=()=>navigate(button.dataset.view));
+  drawNavigation();
   markActivePage();
+}
+function drawNavigation(){
+  const nav=$('.nav');if(!nav)return;
+  if(!updateSidebarList(nav,navigationMarkup(),'view'))return;
+  nav.querySelectorAll('[data-view]').forEach(button=>button.onclick=()=>navigate(button.dataset.view));
+  nav.querySelector('[data-view-group]')?.addEventListener('click',()=>{toolsOpen=$('#sidebar-tools').hidden;try{localStorage.setItem(toolsKey,String(toolsOpen));}catch{}drawNavigation();markActivePage();nav.querySelector('[data-view-group]').focus();});
 }
 // Routes. The address holds the page, the open conversation and the Settings tab, so reload and Back/Forward keep their place.
 const settingsTabs=['workspace','appearance','notifications','connections','browser','permissions','updates','accounts','secrets'];
@@ -165,19 +182,35 @@ function readRoute(){
   const [view,...rest]=location.hash.slice(2).split('/').map(part=>{try{return decodeURIComponent(part);}catch{return '';}});
   if(view==='chat'){const task=rest[0]||null;if(task!==state.task){state.task=task;const known=state.tasks.find(item=>item.id===task);if(known)selectConversation(state,known);}}
   else if(view==='settings'&&settingsTabs.includes(rest[0]))state.settingsTab=rest[0];
-  state.view=view==='plugin'?['plugin',...rest].join('/'):view;
+  state.view=['plugin','page'].includes(view)?[view,...rest].join('/'):view;
   return true;
 }
 // An unknown or stale address falls back to Home.
 const routedView=()=>visiblePages().some(([id])=>id===state.view)?state.view:'home';
 window.addEventListener('popstate',()=>{if(!$('.layout')||!readRoute())return;document.querySelectorAll('dialog[open]').forEach(modal=>modal.close());navigate(routedView(),true).catch(error=>toast(error.message,true));});
-const extensionsUI=pluginHost({api,state,navigate,toast,compose:async text=>{rememberDraft();state.task=null;await navigate('chat');const input=$('#prompt');if(input){input.value=String(text);input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();}}});
+// Puts text in a new chat's box for the owner to read and send.
+async function compose(text){rememberDraft();state.task=null;await navigate('chat');const input=$('#prompt');if(input){input.value=String(text);input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();}}
+const extensionsUI=pluginHost({api,state,navigate,toast,compose});
+const interfaceUI=customInterface({api,escape,icon,toast,action,navigate:view=>navigate(view),compose,openChat:compose,knownIcon:name=>extensionsUI.knownIcon(name),changed:interfaceChanged,deciding:()=>(state.approvals||[]).some(item=>item.status==='pending'&&item.expires*1000>Date.now())});
+// Colours follow the stylesheet by themselves. This brings the layout and custom pages up to date in place.
+async function interfaceChanged(){
+  if(!$('.layout'))return;
+  drawNavigation();markActivePage();
+  if(state.view==='home')homeUI.arrange();
+  else if(state.view.startsWith('page/')){if($('.custom-page iframe')?.dataset.digest!==interfaceUI.page(state.view.slice(5))?.digest)await navigate(state.view,true);}
+  else if(state.view==='chat'){drawPanels();if(state.activeTask&&$('#messages')){$('#messages').renderedContent=null;drawTask(state.activeTask);}}
+  else if(state.view==='settings'&&state.settingsTab==='appearance'&&!document.activeElement?.closest('.appearance-panel'))await renderSettings();
+}
+document.addEventListener('click',event=>{const button=event.target.closest('[data-page-menu]');if(button)openMenu(button,interfaceUI.menu(button.dataset.pageMenu),{icon,escape,label:'Page options'});});
 const computerUI=computerPreview({api,state,icon,navigate});
 const connectGitHub=githubConnection({api,dialog,confirm:confirmDialog,escape,field,bind,action,toast});
 const integrationDeps={connectGitHub,api,state,$,escape,icon,badge,dialog,confirm:confirmDialog,field,bind,action,toast,navigate,pageScope,date};
 const inboxUI=inboxView(integrationDeps),calendarUI=calendarView(integrationDeps);
 const projectUI=projectsView({...integrationDeps,inbox:inboxUI});
 const pluginUI=pluginsView({api,$,state,escape,icon,dialog,action,toast,pageScope,refreshPluginNavigation,latestCatalogEntries,scanSummary,configurePlugin,reviewPlugin,configurePluginAccess,extensionAccessFields,bindExtensionAccess,extensionAccessValue,connectMCP,importSource,installSkill,addMarketplace,uploadPlugin,createPlugin,confirm:confirmDialog});
+const homeUI=homeView({api,state,$,escape,icon,avatar,date,action,navigate:view=>navigate(view),pageScope,interfaceUI,providerReady,composer,connectModel:id=>connectModel(id),selectBot,
+  mountComposer:current=>mountComposer(current),relative:value=>relativeTime(value),help:homeStarters,
+  openChat:async id=>openConversation(state.tasks.find(task=>task.id===id)||await api('/api/tasks/'+encodeURIComponent(id)))});
 const notificationUI=notifications({api,$,escape,icon,action,toast,date,open:async item=>{
   if(item.task_id)await openConversation(await api('/api/tasks/'+item.task_id));
   else if(item.kind==='github')await projectUI.openInbox(item.item_id);
@@ -185,6 +218,17 @@ const notificationUI=notifications({api,$,escape,icon,action,toast,date,open:asy
 }});
 function rememberDraft(){const prompt=$('#prompt');if(!prompt?.dataset.draftKey)return;state.drafts[prompt.dataset.draftKey]=prompt.value;saveDrafts();}
 // A long paste is kept whole. The count appears near the limit and sending waits until the message fits.
+// First things to try, shown on Home until there are a few chats to return to.
+function homeStarters(){
+  if(state.tasks.length>4)return '';
+  const ideas=[['compass','Help me get started','Help me get started. Ask about my day, suggest a useful first task, and help me choose or create bot profiles from the available templates.'],['wand-sparkles','Make ShinBot look like mine','Ask me two quick questions about the look I like, then change ShinBot’s theme and Home to match.'],['chart-line','Build me a page','Build me a page for something I track, such as habits, spending or reading. Ask what I want to track first.']];
+  return `<div class="starters" role="group" aria-label="Ideas to start with">${ideas.map(([name,label,text])=>`<button type="button" class="starter" data-starter-text="${escape(text)}">${icon(name)}<span>${escape(label)}</span></button>`).join('')}</div>`;
+}
+document.addEventListener('click',event=>{const starter=event.target.closest('[data-starter-text]');if(starter)fillPrompt(starter.dataset.starterText);});
+function relativeTime(value){
+  const minutes=Math.round((value*1000-Date.now())/60000),format=new Intl.RelativeTimeFormat(undefined,{numeric:'auto',style:'short'});
+  return Math.abs(minutes)<1?'now':Math.abs(minutes)<60?format.format(minutes,'minute'):Math.abs(minutes)<1440?format.format(Math.round(minutes/60),'hour'):format.format(Math.round(minutes/1440),'day');
+}
 const messageLimit=20000;
 function promptLimit(){const prompt=$('#prompt'),note=$('#prompt-limit');if(!prompt||!note)return;const length=prompt.value.trim().length,over=length-messageLimit;note.hidden=length<messageLimit*.9;note.classList.toggle('error-text',over>0);note.textContent=over>0?`${over.toLocaleString()} characters over the ${messageLimit.toLocaleString()} limit. Shorten the message to send it.`:`${length.toLocaleString()} of ${messageLimit.toLocaleString()} characters`;}
 function prepareComposer(){
@@ -217,24 +261,62 @@ function setNavigation(open){
   if(open)$('#close-navigation')?.focus();
   else $('.mobile-menu')?.focus();
 }
+// The crew: every bot with a lamp that shows what it is doing. Choosing one starts a chat with it.
 function renderBotList(){
   if(!$('#bot-list'))return;
-  const content=state.bots.map(bot=>`<button data-sidebar-bot="${escape(bot.id)}" class="roster-item ${bot.id===state.bot?'selected':''}" ${bot.id===state.bot?'aria-current="true"':''}>${avatar('roster-avatar',bot)}<span>${escape(bot.name)}<small>${state.tasks.some(t=>t.bot_id===bot.id&&['running','queued','waiting'].includes(t.status))?'Task in progress':escape(bot.profile.description||'Personal assistant')}</small></span></button>`).join('');
+  const waiting=new Set(needsYou(state.tasks,state.approvals).map(task=>task.bot_id||'default')),busy=new Set(state.tasks.filter(task=>['running','queued','waiting'].includes(task.status)).map(task=>task.bot_id||'default'));
+  const content=(state.bots.length>1?`<button data-sidebar-bot="" class="crew-member" aria-pressed="${state.chatFilter==='all'}" title="Show chats with every bot"><span class="crew-all">${icon('users')}</span><span>All</span></button>`:'')+state.bots.map(bot=>{
+    const doing=waiting.has(bot.id)?'Needs you':busy.has(bot.id)?'Working':'';
+    return `<button data-sidebar-bot="${escape(bot.id)}" class="crew-member" aria-pressed="${state.chatFilter===bot.id}" ${bot.id===state.bot?'aria-current="true"':''} aria-label="${escape(bot.name)}${doing?' · '+doing:''}" title="${escape(bot.name)}${doing?' · '+doing:bot.profile.description?' · '+escape(bot.profile.description):''}"><span class="crew-face" data-doing="${waiting.has(bot.id)?'attention':busy.has(bot.id)?'working':''}">${avatar('crew-avatar',bot)}</span><span>${escape(bot.name)}</span></button>`;}).join('');
   if(!updateSidebarList($('#bot-list'),content,'sidebarBot'))return;
-  document.querySelectorAll('[data-sidebar-bot]').forEach(button=>button.onclick=async()=>{rememberDraft();state.bot=button.dataset.sidebarBot;state.chatFilter=state.bot;state.task=null;renderTaskList();await navigate('chat');});
+  document.querySelectorAll('[data-sidebar-bot]').forEach(button=>button.onclick=()=>button.dataset.sidebarBot?selectBot(button.dataset.sidebarBot):(state.chatFilter='all',renderTaskList()));
 }
-const openSearch=chatSearch({api,state,dialog,escape,icon,date,toast,open:async(task,match)=>{
+async function loadRoster(){
+  const {bots,groups,colors}=await api('/api/bots');Object.assign(state,{bots,groups,colors});
+  if(!bots.some(bot=>bot.id===state.bot))state.bot='default';
+}
+// Bots can also come from a chat, a template or another window.
+async function followRoster(mark){
+  mark=JSON.stringify(mark);const known=state.rosterMark;state.rosterMark=mark;
+  if(known===undefined||known===mark)return;
+  const shown=JSON.stringify([state.bots,state.groups]);await loadRoster();
+  if(JSON.stringify([state.bots,state.groups])===shown)return;
+  renderTaskList();homeUI.draw();workspaceTitle();
+  if(state.view==='bots'&&!document.querySelector('dialog[open]'))await renderBots();
+}
+async function selectBot(id){rememberDraft();state.bot=id;state.chatFilter=id;state.task=null;renderTaskList();await navigate('chat');}
+const openSearch=chatSearch({api,state,dialog,escape,icon,date,toast,commands:query=>paletteEntries(query),open:async(task,match)=>{
   await openConversation(task);
   if(match.message_id){const entry=$(`[data-entry="${match.match||'user'}-${CSS.escape(match.message_id)}"]`);if(entry){entry.scrollIntoView({block:'center'});entry.classList.add('search-match');}}
 }});
 const inspectorUI=chatInspector({escape,icon,date,computer:computerUI,openCard:card=>editWorkCard(card),openComputer:()=>navigate('computer')});
 function inspectorToggle(){return `<button type="button" class="quiet icon-button" data-toggle-inspector aria-label="Chat details" aria-controls="chat-inspector" aria-expanded="false" title="Show chat details">${icon('panel-right')}</button>`;}
-function chatLayout(content){return `<div class="chat-workspace"><div class="chat-main">${content}</div>${inspectorUI.markup()}</div>`;}
+function chatPanels(){
+  const panels=interfaceUI.placed('panel'),signature=panels.map(page=>page.id+page.digest).join();
+  return {signature,html:panels.length?`<aside class="chat-panels" data-signature="${escape(signature)}" aria-label="Your panels">${panels.map(page=>interfaceUI.card(page)).join('')}</aside>`:''};
+}
+function chatLayout(content){const panels=chatPanels().html;return `<div class="chat-workspace${panels?' has-panels':''}"><div class="chat-main">${content}</div>${panels}${inspectorUI.markup()}</div>`;}
+// Panels keep their frames, and so their state, unless the page itself changed.
+function drawPanels(){const next=chatPanels(),old=$('.chat-panels');if((old?.dataset.signature||'')===next.signature)return;const space=$('.chat-workspace');if(!space)return;old?.remove();space.classList.toggle('has-panels',!!next.html);if(next.html)$('.chat-main').insertAdjacentHTML('afterend',next.html);}
 // Search needs a signed-in workspace: on the sign-in and setup screens the shortcut does nothing.
 document.addEventListener('keydown',event=>{if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'&&$('.layout')) {event.preventDefault();openSearch();}if(event.key==='Escape'&&!document.querySelector('dialog[open]')){if(closeMenus(true))event.preventDefault();else if($('.sidebar.open'))setNavigation(false);else if(!event.defaultPrevented&&$('#toast.error')?.style.display==='flex')hideToast();}});
 for(const type of ['pointerdown','keydown','visibilitychange'])document.addEventListener(type,()=>{state.chatActivity=Date.now();},{passive:true});
 desktopShell.addEventListener('change',event=>{if(event.matches&&$('.sidebar.open'))setNavigation(false);syncMenuState();});
 
+const place=desktopApp?'On this computer':'On your server';
+function shellMarkup(){
+  const mac=navigator.platform.includes('Mac');
+  return `<div class="layout"><aside class="sidebar" id="navigation-panel" aria-label="Workspace navigation">
+<div class="sidebar-brand"><a class="brand" href="#" id="brand-home">${avatar()}<span>ShinBot</span></a><button id="close-navigation" class="quiet icon-button" aria-label="Close navigation" title="Hide sidebar">${icon('panel-left')}</button></div>
+<div class="sidebar-actions"><button id="new-task" class="new-chat">${icon('square-pen')}<span>New chat</span></button><button id="search-workspace" class="search-trigger" aria-label="Search chats" title="Search chats and commands (${mac?'⌘':'Ctrl'} K)">${icon('search')}</button></div>
+<div class="sidebar-scroll"><nav class="nav" aria-label="Main navigation"></nav>
+<section class="crew" aria-label="Your bots"><div id="bot-list" class="bot-list"></div><button id="sidebar-add-bot" class="crew-member" aria-label="New bot" title="New bot"><span class="crew-all">${icon('plus')}</span><span>New</span></button></section>
+<div class="task-list" id="task-list"></div></div>
+<div id="computer-dock" class="computer-dock"></div><button id="update-notice" class="update-notice" hidden></button><div data-plugin-slot="sidebar-footer"></div>
+<div class="sidebar-footer" data-state="connecting"><button data-view="settings" aria-label="Settings">${icon('settings')}<span class="workspace-copy"><strong id="workspace-name">${escape(state.settings.name)}</strong><small title="${place}"><span class="lamp" aria-hidden="true"></span><span id="connection">Connecting…</span></small></span></button><span class="version" id="app-version" hidden></span></div></aside>
+<button class="navigation-backdrop" aria-label="Close navigation" tabindex="-1"></button>
+<main class="main"><header class="topbar"><div class="row"><button class="mobile-menu quiet icon-button" aria-label="Open navigation" title="Show sidebar" aria-controls="navigation-panel" aria-expanded="false">${icon('panel-left')}</button><span class="trail"><strong id="crumb">Home</strong></span></div><div class="top-actions"><div data-plugin-slot="topbar"></div><button id="header-computer" class="live-chip" type="button" aria-label="Show browser preview" aria-controls="computer-preview" hidden><span class="live-dot" aria-hidden="true"></span>${icon('monitor')}<span>Show browser</span></button>${notificationUI.markup()}<button id="header-profile" class="profile-button" aria-label="Edit active bot">${avatar('header-avatar',activeBot())}<span id="header-bot-name">${escape(botName())}</span></button></div></header><div id="computer-dock-mobile" class="computer-dock-mobile"></div><div id="page" class="page"></div></main></div>`;
+}
 async function boot() {
   notificationUI.stop();computerUI.stop();extensionsUI.stop();clearInterval(state.pluginInterval);
   clearInterval(state.updateInterval);
@@ -243,37 +325,40 @@ async function boot() {
   const auth=await api('/auth/status');
   if(!auth.authenticated){state.renderedDraftKey=null;document.title='ShinBot';if(auth.claimed)renderLogin();else await renderWelcome();return;}
   state.settings=await api('/api/settings');state.installedPlugins=(await api('/api/plugins')).installed;
-  const roster=await api('/api/bots');state.bots=roster.bots;state.groups=roster.groups;state.colors=roster.colors;
-  if(!state.bots.some(b=>b.id===state.bot))state.bot='default';
-  root.innerHTML=`<div class="layout"><aside class="sidebar" id="navigation-panel" aria-label="Workspace navigation"><div class="sidebar-brand"><a class="brand" href="#" id="brand-home">${avatar()}<span>ShinBot</span></a><button id="close-navigation" class="quiet icon-button" aria-label="Close navigation" title="Hide sidebar">${icon('panel-left')}</button></div><button id="new-task" class="new-chat">${icon('plus')}<span>New chat</span></button><button id="search-workspace" class="search-trigger">${icon('search')}<span>Search chats</span><kbd>${navigator.platform.includes('Mac')?'⌘':'Ctrl'} K</kbd></button><div class="sidebar-scroll"><nav class="nav" aria-label="Main navigation">${visiblePages().map(([id,name,label])=>`<button data-view="${id}">${icon(name)}<span>${escape(label)}</span></button>`).join('')}</nav><div class="bot-roster-section"><details class="bot-roster" ${state.rosterOpen===false?'':'open'}><summary>${icon('chevron-right')}<span>Bots</span></summary><div id="bot-list" class="bot-list"></div></details><button id="sidebar-add-bot" class="quiet icon-button" aria-label="New bot" title="New bot">${icon('plus')}</button></div><div class="sidebar-label"><label for="chat-bot-filter">Recent chats</label><select id="chat-bot-filter" class="chat-bot-filter" aria-label="Filter recent chats by bot"></select></div><div class="task-list" id="task-list"></div></div><div id="computer-dock" class="computer-dock"></div><button id="update-notice" class="update-notice" hidden></button><div data-plugin-slot="sidebar-footer"></div><div class="sidebar-footer" data-state="connecting"><span class="workspace-mark" aria-hidden="true">${icon('server')}<span class="connection-dot"></span></span><span class="workspace-copy"><strong id="workspace-name">${escape(state.settings.name)}</strong><small>On your server · <span id="connection">Connecting…</span></small></span><span class="version" id="app-version" hidden></span></div></aside><button class="navigation-backdrop" aria-label="Close navigation" tabindex="-1"></button><main class="main"><header class="topbar"><div class="row"><button class="mobile-menu quiet icon-button" aria-label="Open navigation" title="Show sidebar" aria-controls="navigation-panel" aria-expanded="false">${icon('panel-left')}</button><span class="trail"><strong id="crumb">Home</strong></span></div><div class="top-actions"><div data-plugin-slot="topbar"></div><button id="header-computer" class="live-chip" type="button" aria-label="Show browser preview" aria-controls="computer-preview" hidden><span class="live-dot" aria-hidden="true"></span>${icon('monitor')}<span>Show browser</span></button>${notificationUI.markup()}<button id="header-profile" class="profile-button" aria-label="Edit active bot">${avatar('header-avatar',activeBot())}<span id="header-bot-name">${escape(botName())}</span></button></div></header><div id="computer-dock-mobile" class="computer-dock-mobile"></div><div id="page" class="page"></div></main></div>`;
+  state.rosterMark=undefined;await loadRoster();
+  await interfaceUI.load().catch(()=>{});
+  root.innerHTML=shellMarkup();drawNavigation();
   notificationUI.mount();
-  document.querySelectorAll('[data-view]').forEach(button=>button.onclick=()=>navigate(button.dataset.view));
+  $('.sidebar-footer [data-view]').onclick=()=>navigate('settings');
   $('.mobile-menu').onclick=()=>desktopShell.matches?setSidebarCollapsed(false):setNavigation(true);$('#close-navigation').onclick=()=>desktopShell.matches?setSidebarCollapsed(true):setNavigation(false);$('.navigation-backdrop').onclick=()=>setNavigation(false);
   $('.layout').classList.toggle('sidebar-collapsed',sidebarCollapsed);syncMenuState();
   // The chat title shares the top row with these actions, so it needs their width.
   state.topActions?.disconnect();state.topActions=new ResizeObserver(([entry])=>$('.main')?.style.setProperty('--top-actions-width',Math.ceil(entry.borderBoxSize[0].inlineSize)+'px'));state.topActions.observe($('.top-actions'));
   $('#navigation-panel').onkeydown=event=>{if(event.key!=='Tab'||!$('.sidebar.open'))return;const items=[...$('#navigation-panel').querySelectorAll('button,a,input,select')].filter(el=>el.offsetParent!==null&&!el.closest('.sr-only'));const first=items[0],last=items.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}};
-  $('.bot-roster').ontoggle=event=>{state.rosterOpen=event.target.open;};
   $('#brand-home').onclick=event=>{event.preventDefault();navigate('home');};$('#search-workspace').onclick=openSearch;$('#sidebar-add-bot').onclick=()=>editBot();$('#header-computer').onclick=()=>computerUI.show();$('#header-profile').onclick=()=>editBot(activeBot());workspaceTitle();
   $('#new-task').onclick=()=>{rememberDraft();if(state.chatFilter!=='all')state.bot=state.chatFilter;state.task=null;navigate('chat');};
   state.tasks=await api('/api/tasks');renderTaskList();computerUI.mount();await notificationUI.refresh().catch(()=>{});
   state.stream=new EventSource('/api/events');
   state.stream.addEventListener('snapshot',event=>{const data=JSON.parse(event.data);
-    // A snapshot carries the newest chats. Older rows already listed stay listed.
-    const listed=new Map(state.tasks.map(t=>[t.id,t]));data.tasks.forEach(t=>listed.set(t.id,{...listed.get(t.id),...t}));state.tasks=[...listed.values()].sort((a,b)=>(b.updated||0)-(a.updated||0)).slice(0,200);
+    // A snapshot carries the pinned and newest chats. Older rows already listed stay; archived or deleted ones go.
+    state.approvals=data.approvals||[];interfaceUI.protect();const known=new Map(state.tasks.map(t=>[t.id,t])),newest=data.tasks.filter(t=>!t.pinned),oldest=data.tasks.length<100?-Infinity:Math.min(...newest.map(t=>t.updated));
+    const listed=new Map(state.tasks.filter(t=>t.updated<oldest).map(t=>[t.id,t]));data.tasks.forEach(t=>listed.set(t.id,{...known.get(t.id),...t}));state.tasks=[...listed.values()].sort((a,b)=>(b.updated||0)-(a.updated||0)).slice(0,200);
     const open=data.tasks.find(t=>t.id===state.task);if(open&&state.activeTask?.id===open.id&&(open.updated!==state.activeTask.updated||open.status!==state.activeTask.status))state.chatActivity=Date.now();
-    if(state.view==='chat'&&state.activeTask?.id===state.task&&!state.tasks.some(t=>t.id===state.task)){const t=state.activeTask;state.tasks.push({id:t.id,bot_id:t.bot_id,title:t.title,status:t.status,updated:t.updated});}renderTaskList();projectUI.update(data.tasks);notificationUI.update(data.notifications);document.dispatchEvent(new CustomEvent('shinbot:snapshot',{detail:data}));});
+    if(state.view==='chat'&&state.activeTask?.id===state.task&&!state.tasks.some(t=>t.id===state.task)){const t=state.activeTask;state.tasks.push({id:t.id,bot_id:t.bot_id,title:t.title,status:t.status,updated:t.updated});}renderTaskList();homeUI.draw();drawLamps();interfaceUI.update(data.interface);window.shinbotDesktop?.setBadge?.(state.approvals.length);window.shinbotDesktop?.setBusy?.(data.tasks.some(t=>['running','queued'].includes(t.status)));projectUI.update(data.tasks);notificationUI.update(data.notifications);followRoster(data.bots).catch(()=>{});document.dispatchEvent(new CustomEvent('shinbot:snapshot',{detail:data}));});
   state.stream.onopen=()=>{if($('#connection')){$('#connection').textContent='Connected';$('.sidebar-footer').dataset.state='connected';}};
   state.stream.onerror=async()=>{if($('#connection')){$('#connection').textContent='Reconnecting…';$('.sidebar-footer').dataset.state='reconnecting';}if(state.stream?.readyState===EventSource.CLOSED&&!state.checkingSession){state.checkingSession=true;try{const auth=await api('/auth/status');if(!auth.authenticated)await boot();}catch{}finally{state.checkingSession=false;}}};
   const calendarResult=new URLSearchParams(location.search).get('calendar');
   if(['connected','failed'].includes(calendarResult)){state.view='calendar';history.replaceState(null,'',location.pathname);}
   else readRoute();
+  await migrateTheme();
   await navigate(routedView(),true);
   if(calendarResult==='failed')toast('Calendar sign-in did not finish. Sign in to ShinBot, then try again from Calendar connection settings.',true);
   async function updateNotice(){try{const data=await api('/api/updates');const notice=$('#update-notice');if(!notice)return;const version=$('#app-version');if(version&&data.current_version){version.textContent=data.current_version;version.hidden=false;}notice.hidden=data.status!=='available';notice.textContent='ShinBot '+data.latest_version+' available';notice.onclick=()=>{state.settingsTab='updates';navigate('settings');};}catch{}}
   await updateNotice();state.updateInterval=setInterval(updateNotice,60000);
   state.pluginInterval=setInterval(async()=>{try{const data=await api('/api/plugins');await refreshPluginNavigation(data.installed);if(!visiblePages().some(([id])=>id===state.view))await navigate('home');}catch{}},15000);
 }
+// Palettes that earlier versions kept in this browser become the installation's theme, once.
+async function migrateTheme(){const legacy=window.ShinBotTheme.legacy;if(!legacy||interfaceUI.current.revision)return;window.ShinBotTheme.legacy=null;await interfaceUI.change({operation:'theme',theme:{preset:legacy[0]}},true).catch(()=>{});}
 function renderLogin() {
   root.innerHTML=`<div class="login-shell"><section class="login-story"><div class="brand">${avatar()}<span>ShinBot</span></div><div><h1>Continue with ShinBot</h1><p>Pick up a conversation, check a scheduled job, or open your notes.</p></div><footer><small>Your server. Your choice of model.</small></footer></section><section class="login-panel"><div class="login-appearance">${appearancePicker()}</div><form id="login"><h2>Welcome back.</h2><p class="muted">Sign in to continue with ShinBot.</p>${field('Password','password','','password','required maxlength="256" autocomplete="current-password"')}<button class="primary" type="submit">Sign in</button><p class="hint">Use the password you set for this installation.</p><p id="login-error" class="error-text" role="alert"></p></form></section></div>`;
   bind($('#login'),async data=>{try{await api('/auth/login','POST',data);await boot();}catch(error){$('#login-error').textContent=error.message;}});
@@ -297,20 +382,51 @@ function syncBotContext() {
   const newChat=$('#new-task'),newBot=state.chatFilter==='all'?botName():state.bots.find(bot=>bot.id===state.chatFilter)?.name||botName();if(newChat){newChat.title='New chat with '+newBot;newChat.setAttribute('aria-label','New chat with '+newBot);}
 }
 function renderTaskList() {
-  if(!$('#task-list'))return;renderBotList();
-  const filter=$('#chat-bot-filter');
-  const options='<option value="all">All bots</option>'+state.bots.map(bot=>`<option value="${escape(bot.id)}">${escape(bot.name)}</option>`).join('');
-  if(filter.innerHTML!==options)filter.innerHTML=options;
+  if(!$('#task-list'))return;
   if(state.chatFilter!=='all'&&!state.bots.some(bot=>bot.id===state.chatFilter))state.chatFilter='all';
-  filter.value=state.chatFilter;
-  filter.onchange=()=>{state.chatFilter=filter.value;renderTaskList();syncBotContext();};
-  const content=state.tasks.length?conversationRows({tasks:state.tasks,bots:state.bots,filter:state.chatFilter,selected:state.task,escape,avatar,icon}):'<p class="sidebar-empty">Your conversations appear here.</p>';
+  renderBotList();
+  const content=state.tasks.length?conversationRows({tasks:state.tasks,bots:state.bots,filter:state.chatFilter,selected:state.view==='chat'?state.task:null,escape,avatar,icon,waiting:new Set(state.approvals.map(item=>item.task_id))})+'<button type="button" class="quiet small-button archived-link" data-archived>Archived chats</button>':'<p class="sidebar-empty">Your conversations appear here.</p>';
   if(!updateSidebarList($('#task-list'),content,'task'))return;
-  document.querySelectorAll('[data-task]').forEach(button=>button.onclick=()=>openConversation(state.tasks.find(task=>task.id===button.dataset.task)));
+  document.querySelectorAll('#task-list [data-task]').forEach(button=>button.onclick=()=>openConversation(state.tasks.find(task=>task.id===button.dataset.task)));
+  document.querySelectorAll('[data-chat-menu]').forEach(button=>button.onclick=()=>openMenu(button,chatMenu(button.dataset.chatMenu),{icon,escape,label:'Chat options'}));
+  $('[data-archived]')?.addEventListener('click',()=>showArchived().catch(error=>toast(error.message,true)));
+}
+async function organizeChat(id,values){
+  const saved=await api('/api/tasks/'+id,'PATCH',values),task=state.tasks.find(item=>item.id===id);
+  if(task)Object.assign(task,saved);if(state.activeTask?.id===id){Object.assign(state.activeTask,saved);if($('#task-title'))$('#task-title').textContent=saved.title;}
+  if(saved.archived){state.tasks=state.tasks.filter(item=>item.id!==id);if(state.task===id&&state.view==='chat'){state.task=null;await navigate('home');}}
+  renderTaskList();homeUI.draw();
+}
+function renameChat(task){
+  const d=dialog('Rename chat',`<form>${field('Name','title',task.title,'text','required maxlength="160" autocomplete="off"')}<div class="form-footer"><button class="primary" type="submit">Save name</button></div></form>`);
+  d.querySelector('input').select();bind(d.querySelector('form'),async values=>{await organizeChat(task.id,values);d.close();});
+}
+async function deleteChat(task){
+  if(!await confirmDialog({title:'Delete this chat?',body:`“${task.title}” and its files are removed from this installation. Notes, memories and workspace files stay. This can’t be undone.`,confirm:'Delete chat',danger:true}))return;
+  await api('/api/tasks/'+task.id,'DELETE');delete state.drafts[task.id];state.tasks=state.tasks.filter(item=>item.id!==task.id);
+  if(state.task===task.id){state.task=null;state.activeTask=null;if(state.view==='chat')await navigate('home');}
+  renderTaskList();homeUI.draw();toast('Chat deleted.');
+}
+function chatMenu(id,extra=[]){
+  const task=state.tasks.find(item=>item.id===id)||state.activeTask;if(!task)return [];
+  const run=work=>()=>work().catch(error=>toast(error.message,true));
+  return [
+    {icon:'pencil',label:'Rename',run:()=>renameChat(task)},
+    {icon:task.pinned?'pin-off':'pin',label:task.pinned?'Unpin':'Pin to top',run:run(()=>organizeChat(id,{pinned:!task.pinned}))},
+    ...extra,
+    {icon:'archive',label:'Archive',run:run(()=>organizeChat(id,{archived:true}))},'-',
+    {icon:'trash-2',label:'Delete',danger:true,run:run(()=>deleteChat(task))},
+  ];
+}
+async function showArchived(){
+  const chats=await api('/api/tasks?archived=true');
+  const d=dialog('Archived chats',`<ul class="plain-list">${chats.map(task=>`<li><button type="button" class="quiet archived-chat" data-open-archived="${escape(task.id)}"><strong>${escape(task.title)}</strong><small>${escape(date(task.updated))}</small></button><button type="button" class="small-button" data-unarchive="${escape(task.id)}">Restore</button></li>`).join('')||'<li class="muted">No archived chats.</li>'}</ul>`);
+  d.querySelectorAll('[data-open-archived]').forEach(button=>button.onclick=()=>{d.close();openConversation(chats.find(task=>task.id===button.dataset.openArchived));});
+  d.querySelectorAll('[data-unarchive]').forEach(button=>action(button,async()=>{const task=chats.find(item=>item.id===button.dataset.unarchive);await api('/api/tasks/'+task.id,'PATCH',{archived:false});state.tasks.push({...task,archived:0});state.tasks.sort((a,b)=>b.updated-a.updated);button.closest('li').remove();renderTaskList();}));
 }
 function pageScope(view){const navigation=state.navigation;return()=>state.navigation===navigation&&state.view===view&&!!$('#page');}
 async function navigate(view, fromRoute=false) {
-  rememberDraft();notificationUI.close();inspectorUI.unmount();extensionsUI.clearPage();const navigation=++state.navigation;
+  rememberDraft();closeLive();notificationUI.close();inspectorUI.unmount();extensionsUI.clearPage();const navigation=++state.navigation;
   clearInterval(state.interval);state.rfb?.disconnect();state.rfb=null;state.view=view;computerUI.update();
   if(view!=='settings')state.settingsEdits={};
   // Back and Forward restore an address; every other navigation records one.
@@ -325,14 +441,39 @@ async function navigate(view, fromRoute=false) {
     await refreshPluginNavigation(state.installedPlugins||[]);if(state.navigation!==navigation)return;
     $('#crumb').textContent=visiblePages().find(([id])=>id===view)?.[2]||'Plugin';
     document.dispatchEvent(new CustomEvent('shinbot:navigate',{detail:{view,botId:state.bot,taskId:state.task}}));
-    const render={home:renderHome,chat:renderChat,computer:renderComputer,notebook:renderNotebook,board:renderBoard,projects:projectUI.render,calendar:calendarUI.render,jobs:renderJobs,plugins:renderPlugins,settings:renderSettings}[view];
-    try{if(view.startsWith('plugin/'))await extensionsUI.render(view,$('#page'));else await render();}catch(error){if(state.navigation!==navigation||!$('#page'))return;$('#page').className='page';$('#page').innerHTML=`<div class="state-panel" role="alert"><h1>Could not load this page</h1><p>${escape(error.message)}</p><button id="retry">Try again</button></div>`;action($('#retry'),()=>navigate(view));}
+    const render={home:homeUI.render,bots:renderBots,chat:renderChat,computer:renderComputer,notebook:renderNotebook,board:renderBoard,projects:projectUI.render,calendar:calendarUI.render,jobs:renderJobs,plugins:renderPlugins,settings:renderSettings}[view];
+    try{if(view.startsWith('plugin/'))await extensionsUI.render(view,$('#page'));else if(view.startsWith('page/'))interfaceUI.renderPage(view.slice(5),$('#page'));else await render();}catch(error){if(state.navigation!==navigation||!$('#page'))return;$('#page').className='page';$('#page').innerHTML=`<div class="state-panel" role="alert"><h1>Could not load this page</h1><p>${escape(error.message)}</p><button id="retry">Try again</button></div>`;action($('#retry'),()=>navigate(view));}
   }finally{clearTimeout(loading);}
 }
 function workspaceTitle(){document.title=(state.settings?.name||'ShinBot')+' · ShinBot';if($('#workspace-name'))$('#workspace-name').textContent=state.settings.name;}
 function selectedModel(){if(state.task&&state.activeTask?.id===state.task)return state.activeTask;const profile=state.bots.find(b=>b.id===state.bot)?.profile;return {provider:profile?.provider||state.settings.provider,model:profile?.model||state.settings.model,thinking_level:state.settings.thinking_level||'off',approval_mode:state.settings.approval_mode||'auto',...(state.chatChoices[state.bot]||{})};}
 function providerReady(providers,selection){return providers.some(p=>p.id===selection.provider&&p.configured)&&!!selection.model;}
-function composer() {return `<form id="composer" class="composer"><label class="sr-only" for="prompt">Message ${escape(botName())}</label><div class="composer-input"><textarea id="prompt" name="content" placeholder="Message ${escape(botName())}…" required aria-label="Message ${escape(botName())}"></textarea><span id="prompt-suggestion" class="prompt-suggestion" hidden><kbd>Tab</kbd> to complete</span></div><p id="prompt-limit" class="prompt-limit" role="status" hidden></p><div class="composer-footer"><div id="chat-controls" class="chat-controls"></div><div data-plugin-slot="composer-actions"></div><div class="row"><button class="primary send-button" type="submit" aria-label="Send" title="Send message">${icon('arrow-up')}<span class="send-label" hidden>Queue</span></button><button id="steer-draft" class="quiet steer-draft" type="submit" title="Redirect the current task at its next step" hidden>Steer</button></div></div></form>`;}
+function composer() {const name=escape(botName());return `<form id="composer" class="composer"><label class="sr-only" for="prompt">Message ${name}</label><ul class="file-chips" data-files aria-label="Attached files" hidden></ul><div class="composer-input"><textarea id="prompt" name="content" placeholder="Message ${name}…" aria-label="Message ${name}"></textarea><span id="prompt-suggestion" class="prompt-suggestion" hidden><kbd>Tab</kbd> to complete</span></div><p id="prompt-limit" class="prompt-limit" role="status" hidden></p><div class="composer-footer"><button type="button" class="quiet icon-button attach-button" data-attach aria-label="Attach files" title="Attach files">${icon('paperclip')}</button><input type="file" multiple hidden aria-label="Files to attach"><div id="chat-controls" class="chat-controls"></div><div data-plugin-slot="composer-actions"></div><div class="row"><button class="primary send-button" type="submit" aria-label="Send" title="Send message">${icon('arrow-up')}<span class="send-label" hidden>Queue</span></button><button id="steer-draft" class="quiet steer-draft" type="submit" title="Redirect the current task at its next step" hidden>Steer</button></div></div></form>`;}
+// A command the app can carry out itself. Everything else goes to the bot.
+async function runCommand(command){
+  if(command.kind==='error'){toast(command.message,true);return false;}
+  if(command.kind==='interface')await interfaceUI.change(command.payload);
+  if(command.kind==='mode'){const forced=['light','dark'].includes(interfaceUI.current.theme.mode);window.ShinBotTheme.set(command.mode);if(forced)await interfaceUI.change({operation:'theme',theme:{mode:command.mode==='system'?'auto':command.mode}},true);toast(command.mode==='system'?'Following your device.':`Switched to ${command.mode}.`);}
+  if(command.kind==='settings'){state.settingsTab='appearance';await navigate('settings');}
+  if(command.kind==='new'){state.drafts['new:'+state.bot]=command.text;state.task=null;await navigate('chat');}
+  if(command.kind==='bot')await selectBot(command.id);
+  if(command.kind==='model')setTimeout(()=>$('#chat-controls .model-label')?.click(),50);
+  if(command.kind==='help')commandHelp();
+  return true;
+}
+function commandHelp(){dialog('Commands',`<p class="muted">Type these in any message box. You can also just say what you want in your own words.</p><ul class="plain-list command-list">${commandList.map(item=>`<li>${icon(item.icon)}<span><strong>${escape(item.usage)}</strong><small>${escape(item.hint)}</small></span></li>`).join('')}</ul>`);}
+// What Ctrl+K offers besides chats: screens, bots and themes.
+function paletteEntries(query){
+  const text=query.trim().toLowerCase();if(!text)return [];
+  const run=work=>()=>Promise.resolve(work()).catch(error=>toast(error.message,true));
+  const matches=(...words)=>words.some(word=>String(word).toLowerCase().split(/\s+/).some(part=>part.startsWith(text))||String(word).toLowerCase().startsWith(text));
+  return [
+    ...[...availableScreens(),offSidebar[1]].filter(screen=>matches(screen.label)).map(screen=>({icon:screen.icon,label:screen.label,hint:'Open',run:run(()=>navigate(screen.id))})),
+    ...state.bots.filter(bot=>matches(bot.name)).map(bot=>({icon:'bot',label:bot.name,hint:'New chat',run:run(()=>selectBot(bot.id))})),
+    ...interfaceUI.current.presets.filter(preset=>matches(preset.name,'theme')).map(preset=>({icon:'palette',label:preset.name,hint:'Theme',run:run(()=>interfaceUI.change({operation:'theme',theme:{preset:preset.id}}))})),
+    ...(matches('undo','interface')&&interfaceUI.current.undo?[{icon:'undo-2',label:'Undo interface change',hint:'',run:run(()=>interfaceUI.change({operation:'undo'}))}]:[]),
+  ].slice(0,8);
+}
 const conversationGone=error=>error.status===404||(error.status===400&&/not found/i.test(error.message));
 // A deleted conversation, or a stale address, opens a new chat instead of an error.
 async function leaveMissingConversation(taskId){
@@ -340,34 +481,39 @@ async function leaveMissingConversation(taskId){
   state.tasks=state.tasks.filter(task=>task.id!==taskId);state.task=null;state.activeTask=null;
   await navigate('chat',true);toast('That conversation is no longer available. You can start a new chat here.');
 }
+let live=null;
+function closeLive(){live?.close();live=null;}
+function copyText(text,done='Copied.'){return navigator.clipboard.writeText(text).then(()=>toast(done),()=>toast('Your browser blocked copying. Select the text and copy it.',true));}
 async function renderChat(afterSend=false) {
   const scope=pageScope('chat'),renderedTask=state.task,current=()=>scope()&&state.task===renderedTask;if(!current())return;
-  inspectorUI.unmount();state.promptSuggestions?.dispose();state.promptSuggestions=null;
+  closeLive();inspectorUI.unmount();
   state.chatSnapshots=conversationSnapshots();
   $('#page').className='page chat-page';
   if(!state.task){
     const profile=activeBot()?.profile,starters=(profile?.starters||[]).filter(Boolean).slice(0,4);
-    $('#page').innerHTML=chatLayout(`<div class="chat-start-toolbar">${inspectorToggle()}</div><div class="chat-start"><div class="welcome">${avatar('chat-emblem',activeBot())}<h1>What can I help with?</h1><p class="subhead">${escape(profile?.description||'Research a question, make a plan, or take care of a task.')}</p>${composer()}${starters.length?`<div class="starters" role="group" aria-label="Suggested first messages">${starters.map((text,index)=>`<button type="button" class="starter" data-starter="${index}"><span>${escape(text)}</span>${icon('arrow-up-right')}</button>`).join('')}</div>`:''}<p class="chat-footnote">Conversations with ${escape(botName())} are saved on your server.</p></div></div>`);
-    inspectorUI.mount();prepareComposer();
-    document.querySelectorAll('[data-starter]').forEach(button=>button.onclick=()=>{const input=$('#prompt');input.value=starters[Number(button.dataset.starter)];input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();});
+    $('#page').innerHTML=chatLayout(`<div class="chat-start-toolbar">${inspectorToggle()}</div><div class="chat-start"><div class="welcome">${avatar('chat-emblem',activeBot())}<h1>What can I help with?</h1><p class="subhead">${escape(profile?.description||'Research a question, make a plan, or take care of a task.')}</p>${composer()}${starters.length?`<div class="starters" role="group" aria-label="Suggested first messages">${starters.map((text,index)=>`<button type="button" class="starter" data-starter="${index}"><span>${escape(text)}</span></button>`).join('')}</div>`:''}</div></div>`);
+    inspectorUI.mount();
+    document.querySelectorAll('[data-starter]').forEach(button=>button.onclick=()=>fillPrompt(starters[Number(button.dataset.starter)]));
   }else{
-    $('#page').innerHTML=chatLayout(`<div class="chat-heading"><div class="chat-heading-copy"><h1 id="task-title">Loading conversation…</h1><div id="conversation-owner" class="conversation-owner"></div></div><div class="row">${inspectorToggle()}<span id="context-status" class="context-status" role="status" hidden>Managing conversation context…</span><button id="cancel-task" class="small-button danger">${icon('square')}Stop</button><details id="conversation-menu" class="conversation-menu"><summary aria-label="Conversation options" title="Conversation options">${icon('ellipsis')}</summary><div class="conversation-actions"><p>Older messages are summarized automatically when context fills up.</p><button id="compact" class="quiet" type="button" aria-describedby="compact-help">${icon('list-collapse')}Compact now</button><small id="compact-help">Summarize earlier messages to free up model context.</small></div></details></div></div><div class="conversation-scroll" id="conversation-scroll"><div id="messages" class="messages" aria-busy="false"></div><div id="chat-status" class="sr-only" role="status" aria-live="polite"></div></div><div class="composer-dock"><section id="message-queue" class="message-queue" aria-label="Queued messages" hidden></section>${composer()}<p class="chat-footnote">Review important details and actions before approving.</p></div>`);
-    inspectorUI.mount();prepareComposer();
+    $('#page').innerHTML=chatLayout(`<div class="chat-heading"><div class="chat-heading-copy"><h1 id="task-title">Loading conversation…</h1><div id="conversation-owner" class="conversation-owner"></div></div><div class="row"><span id="context-status" class="context-status" role="status" hidden>Managing conversation context…</span><button id="cancel-task" class="small-button danger" hidden>${icon('square')}Stop</button>${inspectorToggle()}<button type="button" id="conversation-menu" class="quiet icon-button" aria-haspopup="menu" aria-label="Conversation options" title="Conversation options">${icon('ellipsis')}</button></div></div><div class="conversation-scroll" id="conversation-scroll"><div id="messages" class="messages" aria-busy="false"></div><div id="chat-status" class="sr-only" role="status" aria-live="polite"></div></div><div class="composer-dock"><button type="button" id="scroll-latest" class="scroll-latest" aria-label="Go to the latest message" hidden>${icon('arrow-down')}</button><section id="message-queue" class="message-queue" aria-label="Queued messages" hidden></section>${composer()}</div>`);
+    inspectorUI.mount();
     // A task that already finished has nothing to stop: show its current state instead of an error.
     action($('#cancel-task'),async()=>{try{await api(`/api/tasks/${state.task}/cancel`,'POST',{});}catch(error){if(![404,409].includes(error.status))throw error;}await refreshTask();});
-    action($('#compact'),async()=>{const taskId=state.task;closeConversationMenu(true);await api(`/api/tasks/${taskId}/compact`,'POST',{});toast('Summarizing earlier messages. Your saved conversation stays available.');if(state.task===taskId)await refreshTask();});
+    $('#conversation-menu').onclick=event=>{
+      const task=state.activeTask,working=['running','queued','waiting'].includes(task?.status),compacting=!!task?.progress?.compacting;
+      openMenu(event.currentTarget,chatMenu(renderedTask,[{icon:'list-collapse',label:'Compact now',hint:compacting?'Earlier messages are being summarized.':working?'Available after this task finishes. It also happens automatically.':'Summarize earlier messages to free up model context.',disabled:working||compacting,run:async()=>{try{await api(`/api/tasks/${renderedTask}/compact`,'POST',{});toast('Summarizing earlier messages. Your saved conversation stays available.');if(state.task===renderedTask)await refreshTask();}catch(error){toast(error.message,true);}}}]),{icon,escape,label:'Conversation options'});
+    };
+    const scroller=$('#conversation-scroll'),latest=$('#scroll-latest');
+    scroller.onscroll=()=>{latest.hidden=scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight<240;};
+    latest.onclick=()=>{scroller.scrollTo({top:scroller.scrollHeight,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});};
+    prepareComposer();
     try{await refreshTask();}catch(error){if(!current())return;if(conversationGone(error))return leaveMissingConversation(renderedTask);throw error;}
     if(!current())return;
-    // Refresh while the tab is visible: every 1.5 s while the bot works or the chat changed recently, then every 15 s.
+    // The stream announces changes. This timer covers a lost stream: every 1.5 s while the bot works, then every 15 s.
     // A slow reply does not hold up newer ones (answers apply in request order), but at most three wait at once.
-    // Failures back off and show one inline status instead of repeated toasts.
     let ticks=0,failures=0,waiting=0;state.chatActivity=Date.now();
-    state.interval=setInterval(async()=>{
+    const refresh=async()=>{
       if(waiting>=3||document.hidden||!current())return;
-      ticks++;
-      const busy=['running','queued','waiting'].includes(state.activeTask?.status)||!!state.activeTask?.progress?.compacting;
-      if(!busy&&Date.now()-state.chatActivity>300000&&ticks%10)return;
-      if(failures&&ticks%Math.min(2**failures,20))return;
       waiting++;
       try{await refreshTask();failures=0;}
       catch(error){
@@ -375,47 +521,72 @@ async function renderChat(afterSend=false) {
         if(conversationGone(error)){leaveMissingConversation(renderedTask);return;}
         failures++;const status=$('#context-status');if(status){status.hidden=false;status.textContent='Reconnecting…';}
       }finally{waiting--;}
+    };
+    live=liveChat({taskId:renderedTask,onChange:refresh,onProgress:progress=>{if(current())drawProgress(progress);}});
+    state.interval=setInterval(()=>{
+      ticks++;
+      const busy=['running','queued','waiting'].includes(state.activeTask?.status)||!!state.activeTask?.progress?.compacting;
+      if((live?.connected&&!failures||!busy&&Date.now()-state.chatActivity>300000)&&ticks%10)return;
+      if(failures&&ticks%Math.min(2**failures,20))return;
+      refresh();
     },1500);
   }
-  if(!current())return;
+  if(current())mountComposer(current,afterSend);
+}
+function fillPrompt(text){const input=$('#prompt');if(!input)return;input.value=text;input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();}
+// Everything behind the message box, on Home, in a new chat and in an open one.
+function mountComposer(current,afterSend=false){
+  state.promptSuggestions?.dispose();state.promptSuggestions=null;
+  if($('#prompt').dataset.draftKey===undefined)prepareComposer();
+  const homeView=state.view;
   $('#composer [type=submit]').disabled=false;
-  const controlTask=state.task,controlBot=state.bot;
+  const controlTask=state.view==='chat'?state.task:null,controlBot=state.bot;
+  if(state.view==='home')state.task=null;
   state.chatControl=chatControls({root:$('#chat-controls'),api,selection:selectedModel,escape,icon,toast,confirm:confirmDialog,
     settings:()=>{state.settingsTab='connections';return navigate('settings');},
     save:async choices=>{
       if(controlTask){const updated=await api(`/api/tasks/${controlTask}/options`,'PATCH',choices);if(!current())return;state.activeTask=updated;await refreshTask();}
       else{state.chatChoices[controlBot]={...state.chatChoices[controlBot],...choices};updatePromptSuggestions();}
     }});
+  const files=composerFiles({form:$('#composer'),key:()=>$('#prompt')?.dataset.draftKey||draftKey(),store:state.files,api,escape,icon,toast});
   bind($('#composer'),async (data,event)=>{
-    const content=data.content.trim();if(!content)return;
+    const attached=files.ids(),content=data.content.trim()||(attached.length?`Take a look at the attached ${attached.length===1?'file':'files'}.`:'');if(!content)return;
     if(content.length>messageLimit){promptLimit();toast(`This message is ${(content.length-messageLimit).toLocaleString()} characters over the ${messageLimit.toLocaleString()} limit. Shorten it to send. Your message is still here.`,true);return;}
+    const key=$('#prompt').dataset.draftKey,botId=state.bot,taskId=state.task;
+    const command=attached.length?null:resolveCommand(content,{presets:interfaceUI.current.presets,bots:state.bots});
+    if(command){if(command.kind!=='error'){delete state.drafts[key];$('#prompt').value='';saveDrafts();}await runCommand(command);return;}
+    if(files.busy){toast('Wait for your files to finish uploading.');return;}
     if(state.chatControl?.saving){toast('Wait for your chat settings to save.');return;}
-    const key=$('#prompt').dataset.draftKey,botId=state.bot,taskId=state.task,selection=state.chatControl?.selection()||selectedModel();
-    const stillHere=()=>state.view==='chat'&&state.task===taskId&&state.bot===botId&&$('#prompt')?.dataset.draftKey===key;
+    const selection=state.chatControl?.selection()||selectedModel();
+    const stillHere=()=>state.view===homeView&&state.task===taskId&&state.bot===botId&&$('#prompt')?.dataset.draftKey===key;
     const providers=await api('/api/providers');
     if(!providerReady(providers,selection)){toast((selection.provider?'Connect '+(providers.find(p=>p.id===selection.provider)?.name||selection.provider):'Choose a model')+' in Settings → Connections before sending. Your message is still here.');return;}
-    const mode=event.submitter?.id==='steer-draft'?'steer':'queue';
-    const submission=await pendingSubmission({taskId,botId,content,...(mode==='steer'?{mode}: {})});
+    const mode=event.submitter?.id==='steer-draft'?'steer':'queue',uploads=attached.length?{uploads:attached}:{};
+    const submission=await pendingSubmission({taskId,botId,content,...uploads,...(mode==='steer'?{mode}: {})});
     if(!taskId){
-      const task=await api('/api/tasks','POST',{content,request_id:submission.id,bot_id:botId,options:{provider:selection.provider,model:selection.model,thinking_level:selection.thinking_level,approval_mode:selection.approval_mode}});submission.acknowledge();delete state.chatChoices[botId];
-      const unchanged=(state.drafts[key]||'').trim()===content;
+      const task=await api('/api/tasks','POST',{content,request_id:submission.id,bot_id:botId,...uploads,options:{provider:selection.provider,model:selection.model,thinking_level:selection.thinking_level,approval_mode:selection.approval_mode}});submission.acknowledge();delete state.chatChoices[botId];files.clear(key);
+      const unchanged=(state.drafts[key]||'').trim()===data.content.trim();
       if(stillHere()){
         if(!unchanged)state.drafts[task.id]=state.drafts[key];
-        delete state.drafts[key];state.task=task.id;syncRoute(true);await renderChat(true);
+        delete state.drafts[key];$('#prompt').value='';$('#prompt').dataset.draftKey='';
+        if(homeView==='home'){state.task=task.id;state.composerSent=true;await navigate('chat');}
+        else{state.task=task.id;syncRoute(true);await renderChat(true);}
       }else{if(unchanged)delete state.drafts[key];toast('Conversation started. You can open it from recent chats.');}
     }else{
-      await api(`/api/tasks/${taskId}/messages`,'POST',{content,request_id:submission.id,bot_id:botId,mode});submission.acknowledge();
-      const unchanged=(state.drafts[key]||'').trim()===content;
+      await api(`/api/tasks/${taskId}/messages`,'POST',{content,request_id:submission.id,bot_id:botId,mode,...uploads});submission.acknowledge();files.clear(key);
+      const unchanged=(state.drafts[key]||'').trim()===data.content.trim();
       if(unchanged)delete state.drafts[key];
-      if(stillHere()){if(unchanged&&$('#prompt').value.trim()===content){$('#prompt').value='';promptLimit();}$('#prompt').focus({preventScroll:true});state.chatActivity=Date.now();await refreshTask();}
+      if(stillHere()){if(unchanged&&$('#prompt').value.trim()===data.content.trim()){$('#prompt').value='';promptLimit();}$('#prompt').focus({preventScroll:true});state.chatActivity=Date.now();await refreshTask();const scroller=$('#conversation-scroll');if(scroller)scroller.scrollTop=scroller.scrollHeight;}
       else toast('Message sent. You can return to the conversation from recent chats.');
     }
     saveDrafts();renderTaskList();
   });
   state.promptSuggestions=promptSuggestions({textarea:$('#prompt'),hint:$('#prompt-suggestion'),request:payload=>api('/api/prompt-suggestion','POST',payload)});
+  commandMenu({textarea:$('#prompt'),escape,icon,swatch:preset=>swatch(preset,escape),context:()=>({presets:interfaceUI.current.presets,bots:state.bots})});
   bindComposerKeys($('#prompt'),{acceptSuggestion:()=>state.promptSuggestions?.accept(),dismissSuggestion:()=>state.promptSuggestions?.dismiss()});
   updatePromptSuggestions();if(state.task)renderMessageQueue(state.activeTask);
   // Typing can start at once: on a new chat, after sending, and when a conversation is opened with a pointer.
+  afterSend||=!!state.composerSent;state.composerSent=false;
   const prompt=$('#prompt'),active=document.activeElement,keyboardElsewhere=state.task&&active&&active!==document.body&&active.matches(':focus-visible');
   if(prompt&&!document.querySelector('dialog[open]')&&(afterSend||(matchMedia('(hover:hover) and (pointer:fine)').matches&&!keyboardElsewhere)))prompt.focus({preventScroll:true});
 }
@@ -446,39 +617,108 @@ async function refreshTask() {
   if(!current()||taskId!==state.task||snapshots!==state.chatSnapshots||!$('#messages'))return;
   const task=snapshots.accept(sequence,response);if(!task)return;
   if(document.visibilityState==='visible'&&document.hasFocus())notificationUI.readTask(task.id).catch(()=>{});
-  const activity=currentActivity(task);state.activeTask=task;inspectorUI.update(task);updatePromptSuggestions();$('#cancel-task').hidden=!['running','queued','waiting'].includes(task.status);const compacting=!!task.progress?.compacting;$('#compact').disabled=compacting||['running','queued','waiting'].includes(task.status);$('#context-status').hidden=!compacting;$('#context-status').textContent='Managing conversation context…';$('#compact-help').textContent=compacting?'Context is being summarized.':$('#compact').disabled?'Available after this task finishes. Context is managed automatically.':'Summarize earlier messages to free up model context.';$('#task-title').textContent=task.title;const working=['running','queued','waiting'].includes(task.status);$('#messages').setAttribute('aria-busy',String(working));const statusText=activity?.label||task.wait_reason||{running:'ShinBot is working.',queued:'Your task is queued.',waiting:'ShinBot needs your approval.',completed:'Reply ready.',failed:'The task could not finish.',cancelled:'Task stopped.',uncertain:'This task needs your review.'}[task.status]||task.status;if($('#chat-status').textContent!==statusText)$('#chat-status').textContent=statusText;renderMessageQueue(task);
+  state.activeTask=task;inspectorUI.update(task);updatePromptSuggestions();
+  const working=['running','queued','waiting'].includes(task.status);
+  $('#cancel-task').hidden=!working;
+  $('#task-title').textContent=task.title;
+  $('#messages').setAttribute('aria-busy',String(working));
+  renderMessageQueue(task);
   const ownerId=conversationOwner(task,state.bots).id;
   if(ownerId!==state.bot)selectConversation(state,task);
-  const summary={id:task.id,bot_id:ownerId,title:task.title,status:task.status,updated:task.updated},index=state.tasks.findIndex(item=>item.id===task.id);
-  if(index<0)state.tasks.unshift(summary);else state.tasks[index]={...state.tasks[index],...summary};
+  const summary={id:task.id,bot_id:ownerId,title:task.title,status:task.status,updated:task.updated,pinned:task.pinned,archived:task.archived},index=state.tasks.findIndex(item=>item.id===task.id);
+  if(index>=0)state.tasks[index]={...state.tasks[index],...summary};else if(!task.archived)state.tasks.unshift(summary);
   renderTaskList();syncBotContext();state.chatControl?.update();
-  let content=(task.workspace_path?`<div class="notice" data-entry="workspace"><strong>Project worktree</strong><p><code>${escape(task.workspace_path)}</code></p><small>Commands and file tools start here. Return to Projects to inspect files and changes.</small></div>`:'');
-  content+=conversationTimeline(task).map(entry=>{
-    const key=escape(entry.key),message=entry.message;
-    if(entry.kind==='user')return `<div class="message user" data-entry="${key}"><div class="byline">${message.request_id?.startsWith("delegation-result:")?"Delegated result":"You"}${messageTime(message.created)}</div>${escape(message.content).replaceAll('\n','<br>')}</div>`;
-    if(entry.kind==='answer'||entry.kind==='progress')return `<div class="message assistant" data-entry="${key}"><div class="byline assistant-byline">${avatar("reply-avatar",activeBot())}${escape(botName())}${entry.kind==='progress'?' · writing':''}${messageTime(entry.kind==='answer'?message.finished:entry.at)}</div>${markdown(entry.kind==='answer'?message.answer:entry.text,entry.kind==='answer')}</div>`;
-    if(entry.kind==='attachment')return renderAttachment(entry.attachment,{escape,icon,messageTime});
-    if(entry.kind==='error')return `<div class="notice" data-entry="${key}">${escape(message.error)}</div>`;
-    const item=entry.action;
-    if(item.status==='pending')return `<div class="approval" data-entry="action-${escape(item.id)}"><h3>${icon('shield-check')}Allow this action?</h3><p>ShinBot wants to <strong>${escape(item.tool==='run_command'?'run a command':item.tool==='browser'?'use the browser':'use '+item.tool)}</strong>.</p>${item.approval?.reason?`<p class="hint">${escape(item.approval.reason)}</p>`:''}<pre>${escape(prettyArgs(item.args))}</pre><div class="row"><button class="primary" data-approve="${escape(item.id)}">Allow once</button>${item.approval?.once_only?'':`<button data-approve="${escape(item.id)}" data-scope="chat">Allow for this chat</button>`}${task.parent_task_id||item.approval?.once_only?'':`<button data-approve="${escape(item.id)}" data-scope="always">Always allow</button>`}<button data-deny="${escape(item.id)}">Decline</button><small>Expires ${date(item.expires)}</small></div><p class="hint">${item.approval?.once_only?'This action needs its own approval.':item.tool==='run_command'?'Saved approvals allow this tool. Auto still asks before destructive or unclear commands.':'Saved approvals apply to this tool or operation. Auto still checks the live browser target.'}${task.parent_task_id?' This is a delegated task, so the approval applies only to this chat.':''}${item.approval?.once_only?'':' Manage saved approvals in Settings → Permissions.'}</p></div>`;
-    if(item.status==='uncertain')return `<div class="approval" data-entry="action-${escape(item.id)}"><h3>ShinBot couldn’t confirm whether this action finished.</h3><p>${escape(item.error)}</p><pre>${escape(item.tool)} ${escape(item.args)}</pre><p class="hint">Check the result yourself, then tell ShinBot what happened.</p><div class="row"><button data-resolve="${escape(item.id)}" data-outcome="completed">It completed</button><button data-resolve="${escape(item.id)}" data-outcome="not_completed">It didn’t happen</button></div></div>`;
-    const description=actionDescription(item),output=String(item.error||item.result||item.args||'');
-    return `<details class="tool-item" data-entry="action-${escape(item.id)}"><summary>${icon("chevron-right")}<span class="tool-copy">${escape(description.label)}${description.detail?`<small>${escape(description.detail)}</small>`:''}</span>${badge(item.status,description.state)}</summary><pre>${escape(output.slice(0,7000))}${output.length>7000?`\n… ${(output.length-7000).toLocaleString()} more characters not shown.`:''}</pre></details>`;
-  }).join('');
-  if(activity)content+=`<div class="working ${activity.waiting?'waiting':''}" data-entry="status">${icon(activity.icon)}<span><strong>${escape(activity.label)}</strong>${activity.detail?`<small>${escape(activity.detail)}</small>`:''}</span></div>`;
-  else content+=`<div class="row between muted" data-entry="status"><small>${escape(task.tokens.toLocaleString())} tokens · ${escape(task.provider)} / ${escape(task.model)}</small>${badge(task.status)}</div>`;
-  if(task.error)content+=`<p class="error-text" data-entry="task-error">${escape(task.error)}</p>`;
-  if($('#messages').renderedContent!==content){
-    state.chatActivity=Date.now();
-    const scroller=$('#conversation-scroll'),atBottom=scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight<100;const messages=$('#messages'),fragment=document.createElement('template');fragment.innerHTML=content;const existing=new Map([...messages.children].map(node=>[node.dataset.entry,node]));const retained=new Set();[...fragment.content.children].forEach((next,index)=>{const previous=existing.get(next.dataset.entry);if(previous?.tagName==='DETAILS'&&previous.open&&next.tagName==='DETAILS')next.open=true;let node=next;const comparable=previous?.cloneNode(true);comparable?.querySelectorAll('[data-bound]').forEach(element=>element.removeAttribute('data-bound'));if(comparable?.isEqualNode(next))node=previous;else if(previous)previous.replaceWith(next);if(messages.children[index]!==node)messages.insertBefore(node,messages.children[index]||null);retained.add(node);});[...messages.children].forEach(node=>{if(!retained.has(node))node.remove();});messages.renderedContent=content;if(atBottom)scroller.scrollTop=scroller.scrollHeight;
-    document.querySelectorAll('[data-approve],[data-deny]').forEach(button=>{if(button.dataset.bound)return;button.dataset.bound='1';action(button,async()=>{
-      // One decision per request: the other choices wait until this one is answered.
-      const choices=[...button.closest('.approval').querySelectorAll('button')].filter(choice=>choice!==button&&!choice.disabled);choices.forEach(choice=>choice.disabled=true);
-      try{await api(`/api/actions/${button.dataset.approve||button.dataset.deny}/decision`,'POST',{approved:!!button.dataset.approve,scope:button.dataset.scope||'once'});await refreshTask();}finally{choices.forEach(choice=>choice.disabled=false);}
-    });});
-    document.querySelectorAll('[data-resolve]').forEach(button=>{if(button.dataset.bound)return;button.dataset.bound='1';action(button,async()=>{await api(`/api/actions/${button.dataset.resolve}/resolve`,'POST',{outcome:button.dataset.outcome});await refreshTask();});});
-  }
+  drawTask(task);
 }
+// The reply as it is being written. Only its own entry changes, a few times a second at most.
+let progressTimer=null;
+function drawProgress(progress){
+  if(!state.activeTask||state.activeTask.id!==state.task)return;
+  state.activeTask.progress=progress;
+  progressTimer||=setTimeout(()=>{progressTimer=null;if(state.view==='chat'&&state.activeTask?.id===state.task&&$('#messages')&&!drawWriting(state.activeTask))drawTask(state.activeTask);},80);
+}
+// A long chat is not drawn again for every few words. Anything beyond more text takes the full path.
+function drawWriting(task){
+  const messages=$('#messages'),node=messages.querySelector(':scope>[data-entry="progress"]');
+  if(!node||messages.drawn!==task||!task.progress?.text||messages.querySelector(':scope>[data-entry="status"]'))return false;
+  const entry=conversationTimeline(task).find(item=>item.kind==='progress');if(!entry||currentActivity(task)?.waiting)return false;
+  const scroller=$('#conversation-scroll'),atBottom=scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight<100;
+  const next=document.createElement('template');next.innerHTML=entryMarkup(entry,task);node.replaceWith(next.content);
+  messages.renderedContent=null;state.chatActivity=Date.now();if(atBottom)scroller.scrollTop=scroller.scrollHeight;
+  return true;
+}
+function stepMarkup(item){
+  const description=actionDescription(item),output=String(item.error||item.result||item.args||'');
+  return `<details class="tool-item" data-status="${escape(item.status)}" data-entry="action-${escape(item.id)}"><summary>${icon("chevron-right")}<span class="tool-copy">${escape(description.label)}${description.detail?`<small>${escape(description.detail)}</small>`:''}</span>${badge(item.status,description.state)}</summary><pre>${escape(output.slice(0,7000))}${output.length>7000?`\n… ${(output.length-7000).toLocaleString()} more characters not shown.`:''}</pre></details>`;
+}
+function stepsMarkup(entry){
+  const failed=entry.actions.filter(action=>action.status!=='completed').length,last=entry.actions.at(-1);
+  const seconds=Math.max(0,(last.updated||last.created)-entry.actions[0].created),took=seconds>=90?` · ${Math.round(seconds/60)} min`:seconds>=2?` · ${Math.round(seconds)} s`:'';
+  return `<details class="steps" data-entry="${escape(entry.key)}"><summary>${icon('chevron-right')}<span>Worked through ${entry.actions.length} steps${failed?`, ${failed} didn’t complete`:''}<small>${took}</small></span></summary><div>${entry.actions.map(stepMarkup).join('')}</div></details>`;
+}
+function entryMarkup(entry,task){
+  const key=escape(entry.key),message=entry.message;
+  if(entry.kind==='user'){
+    const delegated=message.request_id?.startsWith('delegation-result:');
+    return `<div class="message user${delegated?' delegated':''}" data-entry="${key}"><div class="byline">${delegated?'Delegated result':'You'}${messageTime(message.created)}</div>${message.uploads?.length?`<ul class="file-chips">${uploadChips(message.uploads,{escape,icon})}</ul>`:''}<div class="bubble">${escape(message.content).replaceAll('\n','<br>')}</div></div>`;
+  }
+  if(entry.kind==='answer'||entry.kind==='progress'){
+    const answer=entry.kind==='answer';
+    return `<div class="message assistant${answer?'':' writing'}" data-entry="${key}"><div class="byline assistant-byline">${avatar('reply-avatar',activeBot())}${escape(botName())}${answer?'':'<span class="sr-only"> · writing</span>'}${messageTime(answer?message.finished:entry.at)}</div>${markdown(answer?message.answer:entry.text,answer)}${answer?`<div class="message-actions"><button type="button" class="quiet icon-button" data-copy-answer="${escape(message.id)}" aria-label="Copy reply" title="Copy reply">${icon('copy')}</button></div>`:''}</div>`;
+  }
+  if(entry.kind==='attachment')return renderAttachment(entry.attachment,{escape,icon,messageTime});
+  if(entry.kind==='error')return `<div class="notice failure" data-entry="${key}"><p>${escape(message.error)}</p>${message.id===task.messages.at(-1)?.id&&!['running','queued','waiting'].includes(task.status)?`<button type="button" class="small-button" data-retry>${icon('rotate-ccw')}Try again</button>`:''}</div>`;
+  if(entry.kind==='steps')return stepsMarkup(entry);
+  const item=entry.action;
+  if(['pending','uncertain'].includes(item.status))return approvalCard(item,{escape,icon,date,delegated:!!task.parent_task_id});
+  return stepMarkup(item);
+}
+function drawTask(task){
+  const ahead=task.workspace_id?null:state.tasks.find(item=>item.id!==task.id&&item.status==='running'&&(item.bot_id||'default')===(task.bot_id||'default'));
+  const activity=currentActivity(task,ahead&&{bot:botName(),title:ahead.title}),messages=$('#messages');if(!messages)return;
+  $('#context-status').hidden=!task.progress?.compacting;$('#context-status').textContent='Managing conversation context…';
+  const statusText=activity?.label||task.wait_reason||{running:'ShinBot is working.',queued:'Your task is queued.',waiting:'ShinBot needs your approval.',completed:'Reply ready.',failed:'The task could not finish.',cancelled:'Task stopped.',uncertain:'This task needs your review.'}[task.status]||task.status;
+  if($('#chat-status').textContent!==statusText)$('#chat-status').textContent=statusText;
+  let content=(task.workspace_path?`<div class="notice" data-entry="workspace"><strong>Project worktree</strong><p><code>${escape(task.workspace_path)}</code></p><small>Commands and file tools start here. Return to Projects to inspect files and changes.</small></div>`:'');
+  const timeline=conversationTimeline(task),writing=timeline.some(entry=>entry.kind==='progress');
+  content+=groupSteps(timeline).map(entry=>entryMarkup(entry,task)).join('');
+  content+=interfaceUI.placed('chat').filter(page=>page.chat===task.id).map(page=>interfaceUI.card(page,'page-'+page.id)).join('');
+  // While words are arriving, they are the activity.
+  if(activity)content+=writing&&!activity.waiting&&activity.label==='Writing a reply'?'':`<div class="working ${activity.waiting?'waiting':''}" data-entry="status">${icon(activity.icon)}<span><strong>${escape(activity.label)}</strong>${activity.detail?`<small>${escape(activity.detail)}</small>`:''}</span></div>`;
+  else content+=`<div class="chat-end" data-entry="status"><small>${escape(task.tokens.toLocaleString())} tokens · ${escape(task.provider)} / ${escape(task.model)}</small>${task.status==='completed'?'':badge(task.status)}</div>`;
+  if(task.error)content+=`<p class="error-text" data-entry="task-error">${escape(task.error)}</p>`;
+  if(messages.renderedContent===content){messages.drawn=task;return;}
+  state.chatActivity=Date.now();
+  const scroller=$('#conversation-scroll'),atBottom=scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight<100;
+  const fragment=document.createElement('template');fragment.innerHTML=content;
+  const existing=new Map([...messages.children].map(node=>[node.dataset.entry,node])),retained=new Set();
+  // What was opened stays open, also when a step joins a group.
+  for(const open of messages.querySelectorAll('details[open][data-entry]')){
+    const same=fragment.content.querySelector(`details[data-entry="${CSS.escape(open.dataset.entry)}"]`);if(!same)continue;
+    same.open=true;const group=same.parentElement?.closest('details[data-entry]');if(group&&!existing.has(group.dataset.entry))group.open=true;
+  }
+  [...fragment.content.children].forEach((next,index)=>{
+    const previous=existing.get(next.dataset.entry);
+    let node=next;
+    // A custom page keeps its frame, and so its state, until its content changes.
+    if(previous?.dataset.customPage&&previous.dataset.digest===next.dataset.digest)node=previous;
+    else{
+      const comparable=previous?.cloneNode(true);comparable?.querySelectorAll('[data-bound]').forEach(element=>element.removeAttribute('data-bound'));
+      if(comparable?.isEqualNode(next))node=previous;else if(previous)previous.replaceWith(next);
+    }
+    if(messages.children[index]!==node)messages.insertBefore(node,messages.children[index]||null);
+    retained.add(node);
+  });
+  [...messages.children].forEach(node=>{if(!retained.has(node))node.remove();});
+  messages.renderedContent=content;messages.drawn=task;
+  if(atBottom)scroller.scrollTop=scroller.scrollHeight;
+  bindApprovals(messages,{api,action,after:refreshTask});
+  messages.querySelectorAll('[data-retry]').forEach(button=>{if(button.dataset.bound)return;button.dataset.bound='1';action(button,async()=>{await api(`/api/tasks/${task.id}/retry`,'POST',{request_id:crypto.randomUUID()});await refreshTask();});});
+}
+document.addEventListener('click',event=>{
+  const copy=event.target.closest('[data-copy-answer]');
+  if(copy)copyText(state.activeTask?.messages.find(message=>message.id===copy.dataset.copyAnswer)?.answer||'','Reply copied.');
+});
 async function renderComputer() {
   const current=pageScope('computer');if(!current())return;
   $('#page').className='page';
@@ -726,11 +966,14 @@ async function renderSettings() {
   const current=pageScope('settings');if(!current())return;
   $('#page').className='page settings-page';
   let providerError='';const [settings,status,providers]=await Promise.all([api('/api/settings'),api('/api/status'),api('/api/providers').catch(error=>{providerError=error.message;return []})]);if(!current())return;state.settings=settings;state.providers=providers;const approvalRules=await api('/api/approvals');if(!current())return;const modelProviders=providers.length?providers:[{id:settings.provider,name:settings.provider,models:[{id:settings.model,name:settings.model}]}];
-  $('#page').innerHTML=`<div class="page-head"><div><h1>Settings</h1><p class="subhead">Choose a model, set usage limits, and decide which actions need your approval.</p></div><div class="row"><button id="logout">Sign out</button></div></div>${providerError?'<div class="notice" role="status"><p>Model connections are unavailable. You can still update workspace settings and sign out.</p><p>'+escape(providerError)+'</p><button id="retry-providers">Retry model connection</button></div>':''}${status.restore_hold?'<div class="notice">Restored work is held and schedules are paused. Stop any older installation before continuing. <button id="release-recovery">Release recovery hold</button></div>':''}${!status.runtime_ready?'<div class="notice">The agent runtime is reconnecting or waiting for recovery. '+escape(status.runtime_error||'')+'</div>':''}<div class="settings-layout"><div class="settings-tabs" role="tablist" aria-label="Settings sections"><button id="workspace-tab" role="tab" data-settings-tab="workspace" aria-controls="workspace-panel">${icon("settings")} Workspace</button><button id="appearance-tab" role="tab" data-settings-tab="appearance" aria-controls="appearance-panel">${icon("sun")} Appearance</button><button id="notifications-tab" role="tab" data-settings-tab="notifications" aria-controls="notifications-panel">${icon("bell")} Notifications</button><button id="connections-tab" role="tab" data-settings-tab="connections" aria-controls="connections-panel">${icon("plug")} Connections</button><button id="browser-tab" role="tab" data-settings-tab="browser" aria-controls="browser-panel">${icon("monitor")} Browser</button><button id="permissions-tab" role="tab" data-settings-tab="permissions" aria-controls="permissions-panel">${icon("shield-check")} Permissions</button><button id="updates-tab" role="tab" data-settings-tab="updates" aria-controls="updates-panel">${icon("refresh-cw")} Updates</button><button id="accounts-tab" role="tab" data-settings-tab="accounts" aria-controls="accounts-panel">${icon("user-round")} Accounts</button><button id="secrets-tab" role="tab" data-settings-tab="secrets" aria-controls="secrets-panel">${icon("key-round")} Credentials</button></div><div class="settings-content"><section class="settings-section" id="secrets-panel" data-settings-panel="secrets" role="tabpanel" aria-labelledby="secrets-tab"><h2>Credentials</h2><p class="muted">Manage credentials saved for integrations and plugins. Values stay encrypted on your server and are never added to chat.</p><div id="secrets-content"></div></section>${appearancePanel()}<section class="settings-section" id="notifications-panel" data-settings-panel="notifications" role="tabpanel" aria-labelledby="notifications-tab"><h2>Notifications</h2>${notificationUI.browserControls()}</section>${updatesPanel(status.updates,escape,date)}<form id="settings-form"><section class="settings-section" id="workspace-panel" data-settings-panel="workspace" role="tabpanel" aria-labelledby="workspace-tab"><h2>Workspace</h2><p class="muted">Choose the default model and thinking effort for new chats. Each chat can use different settings, and bots can have their own model. Token caps are off by default; leave them blank for no limit.</p><div class="form-grid">${field('Workspace name','name',settings.name,'text','required')}${timezoneField(settings.timezone)}<label>Default provider<select name="provider" id="provider"><option value="">Choose a provider</option>${settings.provider&&!modelProviders.some(p=>p.id===settings.provider)?`<option value="${escape(settings.provider)}">${escape(settings.provider)} (unavailable)</option>`:''}${modelProviders.filter(p=>p.id).map(p=>`<option value="${escape(p.id)}">${escape(p.name)}${p.configured?' · connected':''}</option>`).join('')}</select></label><label>Default model<select name="model" id="model"></select></label><div><label>Default thinking effort<select name="thinking_level" id="default-thinking-level" aria-describedby="default-thinking-help"></select></label><p class="hint" id="default-thinking-help"></p></div>${field('Token cap per message (optional)','task_tokens',settings.task_tokens||'','number','min="1000" placeholder="No limit"')}${field('Token cap per 24 hours (optional)','daily_tokens',settings.daily_tokens||'','number','min="1000" placeholder="No limit"')}${field('Concurrent bot runs','max_active_runs',settings.max_active_runs||4,'number','min="1" max="16" required')}</div></section>${browserSettings(settings,escape)}<section class="settings-section" id="permissions-panel" data-settings-panel="permissions" role="tabpanel" aria-labelledby="permissions-tab"><h2>Automatic approvals</h2><p class="muted">Give ShinBot the access you are comfortable with. These permissions apply to new tasks.</p><label class="checkbox-row"><input name="computer_auto" type="checkbox" ${settings.computer_auto?'checked':''}>Allow read-only commands and trusted plugin tools in Auto</label><label>Default approval mode<select name="approval_mode">${[["auto","Auto"],["ask","Ask"],["full","Full access"]].map(([id,label])=>`<option value="${id}" ${id===(settings.approval_mode||"auto")?"selected":""}>${label}</option>`).join('')}</select></label><p class="hint">Auto allows routine browsing and checks other actions. Ask requests permission before commands and browser actions. Full access runs actions without approval, including changes and deletions. You can choose a different mode in each chat.</p><label class="checkbox-row"><input name="learn_preferences" type="checkbox" ${settings.learn_preferences?'checked':''}>Remember preferences and corrections I share without asking each time</label><p class="muted"><small>Saved facts stay with the current bot. Review or forget them in Notebook → Memory.</small></p><label class="checkbox-row"><input name="learn_from_tasks" type="checkbox" ${settings.learn_from_tasks!==false?'checked':''}>Let bots propose reusable skills from work they have tested</label><p class="muted"><small>Commands have workspace and network access. Browser access can act through accounts you have signed into.</small></p><h3>Saved approvals</h3><p class="hint">Review permissions saved from chat. Each rule names the command or tool it allows. Delegated tasks need their own approvals. Remove a rule to ask again.</p>${approvalRules.map(rule=>`<div class="list-item row between"><div class="saved-approval"><span>${escape(rule.label)}</span><small>${rule.scope==='always'?'All chats':escape(rule.chat_title||'This chat')} · ${escape(date(rule.created))}</small>${rule.args?`<details><summary>Original request</summary><pre>${escape(prettyArgs(rule.args))}</pre></details>`:''}</div><button type="button" class="quiet danger" data-revoke-approval="${escape(rule.id)}">Remove</button></div>`).join('')||'<p class="muted">No saved approvals. You can add one when a bot asks in chat.</p>'}</section><div class="form-footer" id="settings-save"><button class="primary" type="submit">Save settings</button></div></form><section id="connections-panel" data-settings-panel="connections" role="tabpanel" aria-labelledby="connections-tab"><div class="settings-section"><h2>Connect your model</h2><p class="muted">Choose a provider, sign in, and select the model your bots will use.</p><button id="choose-model" class="primary">Choose a provider and model</button><details class="api-key-alternative"><summary>Connect an API key directly</summary><form id="key-form"><label>Provider<select name="provider">${providers.map(p=>`<option value="${escape(p.id)}">${escape(p.name)}</option>`).join('')}</select></label>${field('API key','key','','password','required autocomplete="off"')}<div class="form-footer"><button class="primary" type="submit">Save key</button></div></form></details>${subscriptionSignIn(providers)}</div><div class="settings-section"><h2>Local or compatible model</h2><form id="custom-form">${field('Provider ID','id','custom-local','text','pattern="custom-[a-z0-9-]+" required')}${field('Endpoint','baseUrl','http://host.docker.internal:11434/v1','url','required')}${field('Model name','model','','text','required')}${field('API key, if needed','key','','password','autocomplete="off"')}<div class="form-footer"><button type="submit">Add model</button></div></form></div></section><section class="settings-section" id="accounts-panel" data-settings-panel="accounts" role="tabpanel" aria-labelledby="accounts-tab"><h2>Connected accounts</h2>${providers.filter(p=>p.configured).map(p=>`<div class="row between list-item"><span>${escape(p.name)}</span><div class="row"><button class="small-button" data-use-provider="${escape(p.id)}">Use as default</button><button class="small-button danger" data-disconnect="${escape(p.id)}">Disconnect</button></div></div>`).join('')||(providerError?'<p class="muted">Saved connections will appear when the model service reconnects.</p>':'<p class="muted">No model credentials saved yet.</p>')}<h3>Sign-in and security</h3><div class="list-item row between"><div><strong>Password</strong><p class="hint">Changing it signs out your other devices.</p></div><button id="change-password" type="button">Change password</button></div><div class="list-item row between"><div><strong>Devices</strong><p class="hint">Ends every browser and command-line session, including this one.</p></div><button id="revoke" class="danger quiet">Sign out all devices</button></div></section></div></div>`;
-  browserAvailability(api,escape,current);
+  $('#page').innerHTML=`<div class="page-head"><div><h1>Settings</h1><p class="subhead">Choose a model, set usage limits, and decide which actions need your approval.</p></div>${desktopApp?'':'<div class="row"><button id="logout">Sign out</button></div>'}</div>${providerError?'<div class="notice" role="status"><p>Model connections are unavailable. You can still update workspace settings and sign out.</p><p>'+escape(providerError)+'</p><button id="retry-providers">Retry model connection</button></div>':''}${status.restore_hold?'<div class="notice">Restored work is held and schedules are paused. Stop any older installation before continuing. <button id="release-recovery">Release recovery hold</button></div>':''}${!status.runtime_ready?'<div class="notice">The agent runtime is reconnecting or waiting for recovery. '+escape(status.runtime_error||'')+'</div>':''}<div class="settings-layout"><div class="settings-tabs" role="tablist" aria-label="Settings sections"><button id="workspace-tab" role="tab" data-settings-tab="workspace" aria-controls="workspace-panel">${icon("settings")} Workspace</button><button id="appearance-tab" role="tab" data-settings-tab="appearance" aria-controls="appearance-panel">${icon("sun")} Appearance</button><button id="notifications-tab" role="tab" data-settings-tab="notifications" aria-controls="notifications-panel">${icon("bell")} Notifications</button><button id="connections-tab" role="tab" data-settings-tab="connections" aria-controls="connections-panel">${icon("plug")} Connections</button><button id="browser-tab" role="tab" data-settings-tab="browser" aria-controls="browser-panel">${icon("monitor")} Browser</button><button id="permissions-tab" role="tab" data-settings-tab="permissions" aria-controls="permissions-panel">${icon("shield-check")} Permissions</button><button id="updates-tab" role="tab" data-settings-tab="updates" aria-controls="updates-panel">${icon("refresh-cw")} Updates</button><button id="accounts-tab" role="tab" data-settings-tab="accounts" aria-controls="accounts-panel">${icon("user-round")} Accounts</button><button id="secrets-tab" role="tab" data-settings-tab="secrets" aria-controls="secrets-panel">${icon("key-round")} Credentials</button></div><div class="settings-content"><section class="settings-section" id="secrets-panel" data-settings-panel="secrets" role="tabpanel" aria-labelledby="secrets-tab"><h2>Credentials</h2><p class="muted">Manage credentials saved for integrations and plugins. Values stay encrypted ${desktopApp?'on this computer':'on your server'} and are never added to chat.</p><div id="secrets-content"></div></section>${appearancePanel({interfaceUI,escape,icon,modes:appearanceModes})}<section class="settings-section" id="notifications-panel" data-settings-panel="notifications" role="tabpanel" aria-labelledby="notifications-tab"><h2>Notifications</h2>${notificationUI.browserControls()}</section>${updatesPanel(status.updates,escape,date,window.shinbotDesktop)}<form id="settings-form"><section class="settings-section" id="workspace-panel" data-settings-panel="workspace" role="tabpanel" aria-labelledby="workspace-tab"><h2>Workspace</h2><p class="muted">Choose the default model and thinking effort for new chats. Each chat can use different settings, and bots can have their own model. Token caps are off by default; leave them blank for no limit.</p><div class="form-grid">${field('Workspace name','name',settings.name,'text','required')}${timezoneField(settings.timezone)}<label>Default provider<select name="provider" id="provider"><option value="">Choose a provider</option>${settings.provider&&!modelProviders.some(p=>p.id===settings.provider)?`<option value="${escape(settings.provider)}">${escape(settings.provider)} (unavailable)</option>`:''}${modelProviders.filter(p=>p.id).map(p=>`<option value="${escape(p.id)}">${escape(p.name)}${p.configured?' · connected':''}</option>`).join('')}</select></label><label>Default model<select name="model" id="model"></select></label><div><label>Default thinking effort<select name="thinking_level" id="default-thinking-level" aria-describedby="default-thinking-help"></select></label><p class="hint" id="default-thinking-help"></p></div>${field('Token cap per message (optional)','task_tokens',settings.task_tokens||'','number','min="1000" placeholder="No limit"')}${field('Token cap per 24 hours (optional)','daily_tokens',settings.daily_tokens||'','number','min="1000" placeholder="No limit"')}${field('Concurrent bot runs','max_active_runs',settings.max_active_runs||4,'number','min="1" max="16" required')}</div></section>${browserSettings(settings,escape,desktopApp)}<section class="settings-section" id="permissions-panel" data-settings-panel="permissions" role="tabpanel" aria-labelledby="permissions-tab"><h2>Permissions</h2>${codePermission(status.code)}<h3>Approvals</h3><p class="muted">Give ShinBot the access you are comfortable with. These permissions apply to new tasks.</p><label class="checkbox-row"><input name="computer_auto" type="checkbox" ${settings.computer_auto?'checked':''}>Allow read-only commands and trusted plugin tools in Auto</label><label>Default approval mode<select name="approval_mode">${[["auto","Auto"],["ask","Ask"],["full","Full access"]].map(([id,label])=>`<option value="${id}" ${id===(settings.approval_mode||"auto")?"selected":""}>${label}</option>`).join('')}</select></label><p class="hint">Auto allows routine browsing and checks other actions. Ask requests permission before commands and browser actions. Full access runs actions without approval, including changes and deletions. You can choose a different mode in each chat.</p><label class="checkbox-row"><input name="learn_preferences" type="checkbox" ${settings.learn_preferences?'checked':''}>Remember preferences and corrections I share without asking each time</label><p class="muted"><small>Saved facts stay with the current bot. Review or forget them in Notebook → Memory.</small></p><label class="checkbox-row"><input name="learn_from_tasks" type="checkbox" ${settings.learn_from_tasks!==false?'checked':''}>Let bots propose reusable skills from work they have tested</label><p class="muted"><small>Commands have workspace and network access. Browser access can act through accounts you have signed into.</small></p><h3>Saved approvals</h3><p class="hint">Review permissions saved from chat. Each rule names the command or tool it allows. Delegated tasks need their own approvals. Remove a rule to ask again.</p>${approvalRules.map(rule=>`<div class="list-item row between"><div class="saved-approval"><span>${escape(rule.label)}</span><small>${rule.scope==='always'?'All chats':escape(rule.chat_title||'This chat')} · ${escape(date(rule.created))}</small>${rule.args?`<details><summary>Original request</summary><pre>${escape(prettyArgs(rule.args))}</pre></details>`:''}</div><button type="button" class="quiet danger" data-revoke-approval="${escape(rule.id)}">Remove</button></div>`).join('')||'<p class="muted">No saved approvals. You can add one when a bot asks in chat.</p>'}</section><div class="form-footer" id="settings-save"><button class="primary" type="submit">Save settings</button></div></form><section id="connections-panel" data-settings-panel="connections" role="tabpanel" aria-labelledby="connections-tab"><div class="settings-section"><h2>Connect your model</h2><p class="muted">Choose a provider, sign in, and select the model your bots will use.</p><button id="choose-model" class="primary">Choose a provider and model</button><details class="api-key-alternative"><summary>Connect an API key directly</summary><form id="key-form"><label>Provider<select name="provider">${providers.map(p=>`<option value="${escape(p.id)}">${escape(p.name)}</option>`).join('')}</select></label>${field('API key','key','','password','required autocomplete="off"')}<div class="form-footer"><button class="primary" type="submit">Save key</button></div></form></details>${subscriptionSignIn(providers)}</div><div class="settings-section"><h2>Local or compatible model</h2><form id="custom-form">${field('Provider ID','id','custom-local','text','pattern="custom-[a-z0-9-]+" required')}${field('Endpoint','baseUrl',desktopApp?'http://127.0.0.1:11434/v1':'http://host.docker.internal:11434/v1','url','required')}${field('Model name','model','','text','required')}${field('API key, if needed','key','','password','autocomplete="off"')}<div class="form-footer"><button type="submit">Add model</button></div></form></div></section><section class="settings-section" id="accounts-panel" data-settings-panel="accounts" role="tabpanel" aria-labelledby="accounts-tab"><h2>Connected accounts</h2>${providers.filter(p=>p.configured).map(p=>`<div class="row between list-item"><span>${escape(p.name)}</span><div class="row"><button class="small-button" data-use-provider="${escape(p.id)}">Use as default</button><button class="small-button danger" data-disconnect="${escape(p.id)}">Disconnect</button></div></div>`).join('')||(providerError?'<p class="muted">Saved connections will appear when the model service reconnects.</p>':'<p class="muted">No model credentials saved yet.</p>')}${desktopApp?'':'<h3>Sign-in and security</h3>'}<div class="list-item row between" ${desktopApp?'hidden':''}><div><strong>Password</strong><p class="hint">Changing it signs out your other devices.</p></div><button id="change-password" type="button">Change password</button></div><div class="list-item row between" ${desktopApp?'hidden':''}><div><strong>Devices</strong><p class="hint">Ends every browser and command-line session, including this one.</p></div><button id="revoke" class="danger quiet">Sign out all devices</button></div></section></div></div>`;
+  browserAvailability(api,escape,current,desktopApp);
   bindTabs("[data-settings-tab]",tab=>{const changed=state.settingsTab!==tab;state.settingsTab=tab;if(changed)syncRoute();document.querySelectorAll("[data-settings-panel]").forEach(panel=>panel.hidden=panel.dataset.settingsPanel!==tab);$("#settings-save").hidden=!["workspace","permissions","browser"].includes(tab);if(tab==="secrets")renderSecrets();},state.settingsTab,"settingsTab");
+  bindAppearance({interfaceUI,api,$,escape,date,toast,action,confirm:confirmDialog,refresh:async()=>{if(current())await renderSettings();},ask:text=>text?compose('/theme '+text):$('#redesign-text').focus()});
+  bindCodePermission(status.code);
+  if(desktopApp)bindDesktopUpdates({desktop:window.shinbotDesktop,$,action,toast,escape,date,current});
   action($('#check-updates'),async()=>{await api('/api/updates/check','POST',{});await renderSettings();});
-  $('#automatic-updates').onchange=async event=>{try{await api('/api/updates/settings','PUT',{automatic:event.target.checked});toast(event.target.checked?'Daily update checks enabled.':'Daily update checks disabled.');}catch(error){event.target.checked=!event.target.checked;toast(error.message,true);}};
+  if($('#automatic-updates'))$('#automatic-updates').onchange=async event=>{try{await api('/api/updates/settings','PUT',{automatic:event.target.checked});toast(event.target.checked?'Daily update checks enabled.':'Daily update checks disabled.');}catch(error){event.target.checked=!event.target.checked;toast(error.message,true);}};
   action($('#copy-update-command'),async()=>{try{await navigator.clipboard.writeText(status.updates.update_command);toast('Update command copied.');}catch{toast('Select and copy the command shown here.',true);}});
   $('#settings-form').addEventListener('invalid',event=>{const panel=event.target.closest('[data-settings-panel]');if(panel?.hidden)document.querySelector('[data-settings-tab="'+panel.dataset.settingsPanel+'"]').click();},true);
   $('#provider').value=settings.provider;
@@ -776,6 +1019,17 @@ async function renderSettings() {
   if($('#release-recovery'))action($('#release-recovery'),async()=>{if(await confirmDialog({title:'Release the recovery hold?',body:'Only continue once the old installation is stopped. New tasks can start again. Old tasks stay stopped and schedules stay paused.',confirm:'The old installation is stopped'})){await api('/api/recovery/release','POST',{old_installation_stopped:true});await renderSettings();}});
   document.querySelectorAll('[data-login]').forEach(button=>action(button,()=>oauth(button.dataset.login)));
 }
+// Commands and code plugins. The desktop app keeps them off until the owner decides, because they run as this computer's user.
+function codePermission(code){
+  if(!code||!desktopApp&&code.allowed)return '';
+  return `<div class="code-permission" data-allowed="${code.allowed}">${icon(code.allowed?'terminal':'shield-check')}<div><h3>Commands and code plugins are ${code.allowed?'on':'off'}</h3><p>${code.allowed?'Bots can run programs with the same access to this computer that you have. Every command still asks first unless you saved an approval for it.':'Bots can chat, browse, take notes, schedule jobs and change this app. Turn this on to let them run programs too. Programs run with the same access to this computer that you have, including your files.'}</p><p class="hint">For commands that stay inside a container, connect this app to a ShinBot installation that runs in Docker.</p></div><button type="button" id="code-permission" class="small-button">${code.allowed?'Turn off':'Turn on…'}</button></div>`;
+}
+function bindCodePermission(code){
+  action($('#code-permission'),async()=>{
+    if(!code.allowed&&!await confirmDialog({title:'Let bots run programs on this computer?',body:'A program can read, change or delete anything your account can, and use the internet. Bots can be misled by web pages and files they read, so look at each command before you allow it. You can turn this off at any time.',confirm:'Turn on',danger:true}))return;
+    await api('/api/settings/code','PUT',{allowed:!code.allowed});toast(code.allowed?'Commands and code plugins are off.':'Commands and code plugins are on.');await renderSettings();
+  });
+}
 // The same password rules and hints as first-run setup. Other devices are signed out; this one stays signed in.
 function changePassword(){
   const d=dialog('Change password',`<form>${field('Current password','current','','password','required maxlength="256" autocomplete="current-password"')}<label for="new-password">New password</label><div class="password-field"><input id="new-password" name="new" type="password" required minlength="12" maxlength="256" autocomplete="new-password" aria-describedby="new-password-help"><button type="button" class="quiet icon-button" data-show-password aria-label="Show password" aria-pressed="false">${icon('eye')}</button></div><p class="hint field-hint" id="new-password-help">At least 12 characters. A few words work well.</p>${field('Confirm new password','confirm','','password','required minlength="12" maxlength="256" autocomplete="new-password"')}<p class="hint">Your other devices are signed out. This device stays signed in.</p><div class="form-footer"><button type="button" data-cancel>Cancel</button><button class="primary" type="submit">Change password</button></div></form>`);
@@ -789,7 +1043,7 @@ function changePassword(){
     form.reset();d.close();toast('Password changed. Your other devices were signed out.');
   });
 }
-async function oauth(provider, onComplete=()=>connectModel(provider)) {
+async function oauth(provider, onComplete=()=>connectModel(provider,true)) {
   const previous=await api('/api/login');
   if(previous.status==='pending'&&previous.provider!==provider){
     const choice=dialog('Another sign-in is open',`<p>A sign-in for ${escape(previous.provider||'another provider')} is still waiting.</p><div class="form-footer"><button data-keep>Keep previous sign-in</button><button data-replace class="primary">Cancel it and continue</button></div>`);
@@ -807,7 +1061,7 @@ async function oauth(provider, onComplete=()=>connectModel(provider)) {
       const data=await api('/api/login');if(!d.open)return;
       if(data.id&&data.id!==started.id){loginStatus='expired';body.innerHTML='<p role="alert">This sign-in was replaced. Close this dialog and start again.</p>';return;}
       loginStatus=data.status;
-      if(data.status==='complete'){d.close();toast('Account connected.');await onComplete();return;}
+      if(data.status==='complete'){d.close();try{await onComplete();}catch(error){toast(error.message,true);}return;}
       const encoded=JSON.stringify(data);
       if(last!==encoded){
         last=encoded;
@@ -855,25 +1109,28 @@ async function previewTemplate(t,authenticated=true){
   const d=dialog(t.name,`<p>${escape(t.description)}</p>${t.profiles.map(p=>`<div class="list-item"><h3>${escape(p.name)}</h3><p>${escape(p.description||'')}</p><details><summary>Read profile instructions</summary><p class="profile-instructions">${escape(p.instructions)}</p></details><small>Browser sign-ins: ${p.browser==='private'?'Just this bot':p.browser==='group'?'This new group':('Imports with separate sign-ins'+(authenticated?'; allow shared access below if needed':''))}${p.provider?' · Model: '+escape(p.provider)+' / '+escape(p.model):' · Uses your default model'}</small></div>`).join('')}<p class="muted"><small>A template creates new profiles. It does not copy conversations, memories, logins or credentials, and does not enable routines or grant new permissions.</small></p>${requestsShared&&authenticated?'<label class="checkbox-row"><input id="template-share" type="checkbox">Allow these profiles to use the installation’s shared browser sign-ins</label>':''}<div class="form-footer"><button id="use-template" class="primary">${authenticated?'Add to my bots':'Start with this template'}</button></div>`);
   action($('#use-template'),async()=>{if(!authenticated){const {repository,catalogKey,...template}=t;state.pendingTemplate={template,request_id:crypto.randomUUID()};d.close();updatePendingTemplate();$('#claim-home input').focus();toast('Set up ShinBot to add '+t.name+'.');return;}const {repository,catalogKey,...template}=t;const result=await api('/api/templates/install','POST',{template,request_id:crypto.randomUUID(),allow_shared_browser:$('#template-share')?.checked===true});state.bot=result.bot_ids[0];state.task=null;d.close();await boot();toast('Bot profiles added. Open a chat to start.');});
 }
-async function renderHome(){
-  const current=pageScope('home');if(!current())return;
-  $('#page').className='page home-page';
-  let providerError='';const [roster,markets,providers]=await Promise.all([api('/api/bots'),api('/api/templates'),api('/api/providers').catch(error=>{providerError=error.message;return [];})]);if(!current())return;state.bots=roster.bots;state.groups=roster.groups;state.colors=roster.colors;
-  const connected=providerReady(providers,state.settings);
+// What each bot is doing, on the Bots page. The snapshot stream keeps it current.
+function drawLamps(){
+  const waiting=new Set(needsYou(state.tasks,state.approvals).map(task=>task.bot_id||'default')),busy=new Set(state.tasks.filter(task=>['running','queued','waiting'].includes(task.status)).map(task=>task.bot_id||'default'));
+  document.querySelectorAll('[data-lamp]').forEach(slot=>{
+    const id=slot.dataset.lamp,now=waiting.has(id)?'attention':busy.has(id)?'working':'';
+    if(slot.dataset.doing!==now){slot.dataset.doing=now;slot.className=now?'bot-lamp':'';slot.textContent={attention:'Needs you',working:'Working'}[now]||'';}
+  });
+}
+async function renderBots(){
+  const current=pageScope('bots');if(!current())return;
+  $('#page').className='page bots-page';
+  const [roster,markets]=await Promise.all([api('/api/bots'),api('/api/templates')]);if(!current())return;state.bots=roster.bots;state.groups=roster.groups;state.colors=roster.colors;
   const templates=markets.flatMap(m=>m.templates.map(t=>({...t,repository:m.source,catalogKey:m.id+':'+t.id+':'+t.version})));
-  $('#page').innerHTML=`<div class="page-head"><div><h1>Your bots</h1><p class="subhead">Open a conversation or create a bot for a specific task.</p></div><button id="new-bot" class="primary"><span class="icon icon-plus" aria-hidden="true"></span> Create bot</button></div>${connected?(homeHelpDismissed?'':'<div class="home-help row between"><p>Not sure where to start? Work out a first task together.</p><div class="row"><button id="start-chat" class="primary">Start chatting <span class="icon icon-arrow-right" aria-hidden="true"></span></button><button id="setup-conversation" class="quiet">Help me get started <span class="icon icon-arrow-up-right" aria-hidden="true"></span></button></div><button id="dismiss-home-help" class="quiet icon-button home-help-dismiss" type="button" aria-label="Dismiss getting-started tips" title="Dismiss getting-started tips"><span class="icon icon-x" aria-hidden="true"></span></button></div>'):'<div class="card setup-card inline-setup"><div><h2>Connect your model.</h2><p>Use an API key, a supported subscription, or a local model.</p></div><button id="connect-first" class="primary">Choose a model <span class="icon icon-arrow-up-right" aria-hidden="true"></span></button></div>'}<div class="section-heading row between"><h2>Bots</h2><button id="new-group" class="quiet"><span class="icon icon-plus" aria-hidden="true"></span> New group</button></div>${roster.groups.map(g=>{const bots=roster.bots.filter(b=>b.group_id===g.id);return `<section class="bot-group"><div class="row between"><h3>${escape(g.name)}</h3>${bots.length?`<button class="small-button quiet" data-export-group="${g.id}">Export group template</button>`:''}</div><div class="bot-rows">${bots.map(b=>`<article class="card bot-card">${avatar("bot-avatar",b)}<div class="bot-summary"><h3>${escape(b.name)}</h3><p class="muted">${escape(b.profile.description||"Your personal assistant for everyday work.")}</p><small>${icon("monitor")} ${b.profile.browser==='private'?'Just this bot':b.profile.browser==='group'?'This group':'Shared with all bots'}</small></div><div class="form-footer row"><button class="primary small-button" data-open-bot="${b.id}">Open chat ${icon("arrow-up-right")}</button><button class="small-button" data-edit-bot="${b.id}">Edit</button><button class="small-button quiet" data-export-bot="${b.id}" aria-label="Export ${escape(b.name)} template">Export template</button></div></article>`).join('')||'<p class="muted">Add a bot and choose this group in its profile.</p>'}</div></section>`;}).join('')}<div class="section-heading row between"><div><h2>Bot templates</h2></div><div class="row"><button id="import-template">Import JSON</button><button id="add-template-repo"><span class="icon icon-plus" aria-hidden="true"></span> Template repository</button></div></div><div class="cards">${templates.map(t=>templateCard(t)).join('')}</div><p class="muted"><small>Official templates: adarshdigievo/shinbot-official-templates. Share improvements through pull requests. Review profile text for private information before sharing.</small></p>`;
-  action($('#connect-first'),()=>connectModel());if(providerError)toast('Model connection is unavailable. Your profiles are still available. '+providerError);
-  action($('#dismiss-home-help'),()=>{if(!setHomeHelpDismissed(true))toast('Hidden for this visit. Your browser could not save this choice.');});
-  action($('#start-chat'),()=>{state.task=null;return navigate('chat');});
-  action($('#setup-conversation'),async()=>{state.bot='default';state.task=null;await navigate('chat');const prompt=$('#prompt');if(!prompt)return;prompt.value='Help me get started. Ask about my day, suggest a useful first task, and help me choose or create bot profiles from the available templates.';prompt.dispatchEvent(new Event('input',{bubbles:true}));$('#composer').requestSubmit();});
-  action($('#new-bot'),()=>editBot());
-  action($('#new-group'),()=>{const d=dialog('New bot group',`<form id="group-form">${field('Group name','name','','text','required maxlength="100"')}<button class="primary" type="submit">Create group</button></form>`);bind($('#group-form'),async values=>{await api('/api/bot-groups','POST',values);d.close();await renderHome();});});
-  document.querySelectorAll('[data-open-bot]').forEach(button=>action(button,async()=>{state.bot=button.dataset.openBot;state.chatFilter=state.bot;state.task=null;renderTaskList();await navigate('chat');}));
+  $('#page').innerHTML=`<div class="page-head"><div><h1>Your bots</h1><p class="subhead">Each has its own role, memory and colour. Open one, or make a new one for a specific job.</p></div><div class="row"><button id="new-group" class="quiet">New group</button><button id="new-bot" class="primary">${icon('plus')}Create bot</button></div></div>${roster.groups.map(g=>{const bots=roster.bots.filter(b=>b.group_id===g.id);return `<section class="bot-group"><div class="row between"><h3>${escape(g.name)}</h3>${bots.length?`<button class="small-button quiet" data-export-group="${g.id}">Export group template</button>`:''}</div><div class="bot-rows">${bots.map(b=>`<article class="card bot-card">${avatar("bot-avatar",b)}<div class="bot-summary"><h3>${escape(b.name)}<span data-lamp="${escape(b.id)}"></span></h3><p class="muted">${escape(b.profile.description||"Your personal assistant for everyday work.")}</p><small>${icon("monitor")} ${b.profile.browser==='private'?'Just this bot':b.profile.browser==='group'?'This group':'Shared with all bots'}</small></div><div class="form-footer row"><button class="primary small-button" data-open-bot="${b.id}">Open chat ${icon("arrow-up-right")}</button><button class="small-button" data-edit-bot="${b.id}">Edit</button><button class="small-button quiet" data-export-bot="${b.id}" aria-label="Export ${escape(b.name)} template">Export template</button></div></article>`).join('')||'<p class="muted">Add a bot and choose this group in its profile.</p>'}</div></section>`;}).join('')}<div class="section-heading row between"><div><h2>Bot templates</h2></div><div class="row"><button id="import-template">Import JSON</button><button id="add-template-repo"><span class="icon icon-plus" aria-hidden="true"></span> Template repository</button></div></div><div class="cards">${templates.map(t=>templateCard(t)).join('')}</div><p class="muted"><small>Official templates: adarshdigievo/shinbot-official-templates. Share improvements through pull requests. Review profile text for private information before sharing.</small></p>`;
+  drawLamps();action($('#new-bot'),()=>editBot());
+  action($('#new-group'),()=>{const d=dialog('New bot group',`<form id="group-form">${field('Group name','name','','text','required maxlength="100"')}<button class="primary" type="submit">Create group</button></form>`);bind($('#group-form'),async values=>{await api('/api/bot-groups','POST',values);d.close();await renderBots();});});
+  document.querySelectorAll('[data-open-bot]').forEach(button=>action(button,()=>selectBot(button.dataset.openBot)));
   document.querySelectorAll('[data-edit-bot]').forEach(button=>action(button,()=>editBot(roster.bots.find(b=>b.id===button.dataset.editBot))));
   document.querySelectorAll('[data-export-bot]').forEach(button=>action(button,async()=>downloadJson('bot-template.json',await api(`/api/bots/${button.dataset.exportBot}/export`))));
   document.querySelectorAll('[data-export-group]').forEach(button=>action(button,async()=>downloadJson('bot-group-template.json',await api(`/api/bot-groups/${button.dataset.exportGroup}/export`))));
   document.querySelectorAll('[data-template]').forEach(button=>action(button,()=>previewTemplate(templates.find(t=>templateKey(t)===button.dataset.template))));
-  action($('#add-template-repo'),()=>{const d=dialog('Add a template repository',`<form id="template-repo">${field('GitHub repository','source','adarshdigievo/shinbot-official-templates','text','required')}<button type="submit" class="primary">Load templates</button></form>`);bind($('#template-repo'),async values=>{await api('/api/templates/repositories','POST',values);d.close();await renderHome();});});
+  action($('#add-template-repo'),()=>{const d=dialog('Add a template repository',`<form id="template-repo">${field('GitHub repository','source','adarshdigievo/shinbot-official-templates','text','required')}<button type="submit" class="primary">Load templates</button></form>`);bind($('#template-repo'),async values=>{await api('/api/templates/repositories','POST',values);d.close();await renderBots();});});
   action($('#import-template'),()=>{const input=document.createElement('input');input.type='file';input.accept='.json';input.onchange=async()=>{try{if(input.files[0].size>200000)throw new Error('Template exceeds 200 KB.');await previewTemplate(JSON.parse(await input.files[0].text()));}catch(error){toast('Could not read this template. Choose a ShinBot template JSON file.');}};input.click();});
 }
 function botColorPicker(bot){
@@ -897,21 +1154,24 @@ async function editBot(bot){
   action($('#archive-bot'),async()=>{if(await confirmDialog({title:`Archive ${bot.name}?`,body:'Its schedules stop and it leaves your bot list. Past chats stay available. Archiving can’t be undone here.',confirm:'Archive bot',danger:true})){await api(`/api/bots/${bot.id}`,'DELETE');state.bot='default';d.close();await boot();}});
 }
 
-async function connectModel(providerId){
-  const providers=(await api('/api/providers')).sort((a,b)=>Number(b.configured)-Number(a.configured)||(['openai','anthropic','google'].includes(b.id)?1:0)-(['openai','anthropic','google'].includes(a.id)?1:0));
+async function connectModel(providerId,signedIn=false){
+  const list=async()=>(await api('/api/providers')).sort((a,b)=>Number(b.configured)-Number(a.configured)||(['openai','anthropic','google'].includes(b.id)?1:0)-(['openai','anthropic','google'].includes(a.id)?1:0));
+  let providers=await list();
   const d=dialog('Connect your model',`<p>Choose the model your bots will use. You can change this later in Settings.</p><form id="first-model"><label>Provider<select name="provider" id="first-provider">${providers.map(p=>`<option value="${escape(p.id)}">${escape(p.name)}</option>`).join('')}</select></label><label>Model<select name="model" id="first-model-id"></select></label><div id="first-credentials"></div><div class="form-footer"><button class="primary" type="submit">Use this model <span class="icon icon-arrow-up-right" aria-hidden="true"></span></button></div></form><div class="list-item"><button id="advanced-model" class="quiet">Use a local or compatible model</button></div>`);
   const select=$('#first-provider');
   if(!providerId&&!state.settings.provider&&providers.some(p=>p.id==='openai'))select.value='openai';
   if(providers.some(p=>p.id===(providerId||state.settings.provider)))select.value=providerId||state.settings.provider;
-  async function save(provider,model){state.settings=await api('/api/settings','PUT',{...state.settings,provider,model});for(const name of ['provider','model','thinking_level'])delete state.settingsEdits[name];d.close();if(state.view==='home')await renderHome();else if(state.view==='settings')await renderSettings();else if(state.view==='chat')await renderChat();toast('Model saved.');}
-  function options(){
+  async function save(provider,model){state.settings=await api('/api/settings','PUT',{...state.settings,provider,model});for(const name of ['provider','model','thinking_level'])delete state.settingsEdits[name];d.close();if(state.view==='home')await homeUI.render();else if(state.view==='bots')await renderBots();else if(state.view==='settings')await renderSettings();else if(state.view==='chat')await renderChat();toast(`Your bots now use ${providers.find(p=>p.id===provider)?.models.find(m=>m.id===model)?.name||model}.`);}
+  function options(chosen=state.settings.model,signedIn=false){
     const p=providers.find(p=>p.id===select.value);
     $('#first-model-id').innerHTML='<option value="">Choose a model</option>'+(p?.models||[]).map(m=>`<option value="${escape(m.id)}">${escape(m.name)}</option>`).join('');
-    if(p?.models.some(m=>m.id===state.settings.model))$('#first-model-id').value=state.settings.model;
-    $('#first-credentials').innerHTML=p?.configured?'<p class="muted">This provider is connected.</p>':`${p?.oauth?'<button id="first-oauth" class="primary" type="button">'+(p.id==='openai'?'Continue with ChatGPT':'Sign in with '+escape(p.name))+'</button><details class="api-key-alternative"><summary>Use an API key instead</summary>':''}${field('API key','key','','password','autocomplete="off"')}${p?.oauth?'</details>':''}`;
-    action($('#first-oauth'),async()=>{const provider=select.value,model=$('#first-model-id').value;await oauth(provider,async()=>{if(model)await save(provider,model);else{d.close();await connectModel(provider);}});});
+    const missing=!p?.models.some(m=>m.id===chosen);if(!missing)$('#first-model-id').value=chosen;
+    $('#first-credentials').innerHTML=p?.configured?`<p class="muted" role="status">${signedIn&&missing?`Signed in to ${escape(p.name)}. Now choose a model.`:`${escape(p.name)} is connected.`}</p>`:`${p?.oauth?'<button id="first-oauth" class="primary" type="button">'+(p.id==='openai'?'Continue with ChatGPT':'Sign in with '+escape(p.name))+'</button><details class="api-key-alternative"><summary>Use an API key instead</summary>':''}${field('API key','key','','password','autocomplete="off"')}${p?.oauth?'</details>':''}`;
+    if(signedIn)$('#first-model-id').focus();
+    // The person returns to this same dialog, so it has to show that the sign-in worked and what is left to do.
+    action($('#first-oauth'),async()=>{const provider=select.value,model=$('#first-model-id').value;await oauth(provider,async()=>{providers=await list();options(model,true);if(model)await save(provider,model);});});
   }
-  select.onchange=options;options();
+  select.onchange=()=>options();options(undefined,signedIn);
   bind($('#first-model'),async values=>{const p=providers.find(p=>p.id===values.provider);if(!values.model)throw new Error('Choose a model first.');if(!p.configured){if(!values.key?.trim())throw new Error(p.oauth?'Enter your API key or use the subscription sign-in button.':'Enter your API key to connect this provider.');await api('/api/providers/key','POST',{provider:values.provider,key:values.key});}await save(values.provider,values.model);});
   action($('#advanced-model'),async()=>{d.close();state.settingsTab='connections';await navigate('settings');});
 }

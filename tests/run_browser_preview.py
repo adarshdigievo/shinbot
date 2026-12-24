@@ -17,6 +17,7 @@ from integration_support import (
     ready,
     wait,
 )
+from journey import launch_browser, open_view
 from playwright.sync_api import expect, sync_playwright
 
 client = connect()
@@ -50,7 +51,7 @@ def activity():
 
 try:
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        browser = launch_browser(p)
         context = browser.new_context(viewport={"width": 1440, "height": 960}, color_scheme="light")
         page = context.new_page()
         errors, mutations = [], []
@@ -67,7 +68,7 @@ try:
         page.get_by_label("Password", exact=True).fill(json.loads(STATE.read_text())["password"])
         page.get_by_role("button", name="Sign in", exact=True).click()
         expect(page.get_by_role("heading", name="Your bots")).to_be_visible()
-        page.locator('[data-view="chat"]').click()
+        open_view(page, "chat")
         page.locator("#prompt").fill("Keep this draft while I watch the research.")
         task = checked(
             client.post("/api/tasks", json={"bot_id": bot["id"], "content": "fixture-watch:" + marker})
@@ -92,7 +93,7 @@ try:
         # Minimizing and restoring never switches a profile, and the same run stays minimized.
         page.get_by_role("button", name="Minimize browser preview").click()
         expect(page.locator("#computer-preview canvas")).to_have_count(0)
-        page.locator('[data-view="notebook"]').click()
+        open_view(page, "notebook")
         expect(page.get_by_role("button", name="Show browser preview")).to_be_visible()
         page.locator("#header-computer").click()
         expect(page.locator("#computer-preview canvas")).to_be_visible(timeout=10000)
@@ -115,11 +116,11 @@ try:
         ), "The preview must also fit on a landscape phone"
         page.screenshot(path=str(OUT / "browser-preview-landscape.png"), full_page=True)
         page.set_viewport_size({"width": 1440, "height": 960})
-        page.locator('[data-view="settings"]').click()
+        open_view(page, "settings")
         page.get_by_role("tab", name="Appearance", exact=True).click()
         page.get_by_role("button", name="Minimize browser preview").click()
-        page.get_by_role("radio", name="GitHub Dark", exact=False).check()
-        page.locator('[data-view="chat"]').click()
+        page.get_by_role("radio", name="Dark", exact=True).check()
+        open_view(page, "chat")
         page.locator("#header-computer").click()
         expect(page.locator("#computer-preview canvas")).to_be_visible(timeout=10000)
         expect(page.locator("#prompt")).to_have_value("Keep this draft while I watch the research.")
@@ -175,7 +176,7 @@ try:
         release("model")
         wait(client, task["id"])
         # Login revocation must tear down the global viewer, not leave private pixels visible.
-        page.locator('[data-view="chat"]').click()
+        open_view(page, "chat")
         marker = uuid.uuid4().hex
         task = checked(
             client.post("/api/tasks", json={"bot_id": bot["id"], "content": "fixture-watch:" + marker})

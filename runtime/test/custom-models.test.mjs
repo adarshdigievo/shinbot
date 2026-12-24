@@ -22,7 +22,7 @@ test('concurrent custom provider saves survive reopening without losing models',
     const saved = await new CustomModelStore(filename).list();
     assert.equal(saved.length, 25);
     assert.equal(saved.find(item => item.id === 'custom-4').model, 'updated');
-    assert.equal((await fs.stat(filename)).mode & 0o777, 0o600);
+    if (process.platform !== 'win32') assert.equal((await fs.stat(filename)).mode & 0o777, 0o600);
   } finally {
     await fs.rm(directory, { recursive: true, force: true });
   }

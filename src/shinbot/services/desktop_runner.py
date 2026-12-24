@@ -58,7 +58,7 @@ def main():
     os.chown(state / "access.lock", 0, 0)
     password = browser / "view-password"
     if not password.exists():
-        password.write_text(secrets.token_hex(4))
+        password.write_text(secrets.token_hex(4), "utf-8")
         os.chown(password, uid, gid)
     vnc = state / "vnc-password"
     vnc.write_bytes(subprocess.check_output(["vncpasswd", "-f"], input=password.read_bytes()))

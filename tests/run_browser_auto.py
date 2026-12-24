@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 import httpx
+from journey import launch_browser
 from playwright.async_api import async_playwright
 
 from shinbot.config import Config
@@ -32,7 +33,7 @@ async def main():
         # The routed test site has no public address; Auto would otherwise ask before opening it.
         os.environ["SHINBOT_BROWSER_TRUSTED_HOSTS"] = "search.test"
         async with async_playwright() as playwright:
-            browser = await playwright.chromium.launch()
+            browser = await launch_browser(playwright)
             context = await browser.new_context()
             await context.route(
                 "**/*", lambda route: route.fulfill(status=200, content_type="text/html", body=HTML)

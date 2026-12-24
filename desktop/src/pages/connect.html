@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="shinbot-titlebar" content="page">
+  <title>Connect to a ShinBot server</title>
+  <link rel="stylesheet" href="pages.css"><script src="pages.js" type="module"></script>
+</head>
+<body>
+  <div class="drag"></div>
+  <main>
+    <img src="mascot.png" alt="">
+    <h1>Connect to a server</h1>
+    <p>Use a ShinBot that already runs on another computer or in Docker. Your bots, files and schedules stay there.</p>
+    <form id="connect">
+      <label for="address">Server address</label>
+      <input id="address" name="address" placeholder="https://shinbot.example.com" autocomplete="off" autocapitalize="off" spellcheck="false" required autofocus>
+      <p class="error" id="error" role="alert"></p>
+      <div class="actions">
+        <button class="primary" type="submit">Connect</button>
+        <button type="button" data-action="useThisComputer" hidden>Use this computer</button>
+      </div>
+    </form>
+  </main>
+</body>
+</html>
