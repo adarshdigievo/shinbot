@@ -125,6 +125,9 @@ export class App {
   async close() {
     if (process.platform === 'win32') closeWindow(this.process.pid);
     else this.process.kill('SIGTERM');
-    await within(60_000, this.exited, 'The app did not quit.');
+    try { await within(60_000, this.exited, 'The app did not quit.'); } catch (error) {
+      console.log(this.log().split('\n').slice(-12).join('\n'));
+      throw error;
+    }
   }
 }

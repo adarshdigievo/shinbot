@@ -33,15 +33,26 @@ after(() => {
   if (!installed) fs.rmSync(shortcut, { force: true });
 });
 
-test('macOS: asks to be moved to Applications before it starts anything, and can quit meanwhile', { skip: !process.env.SHINBOT_APP_ELSEWHERE }, async () => {
-  const asking = new App(process.env.SHINBOT_APP_ELSEWHERE, fs.mkdtempSync(path.join(os.tmpdir(), 'shinbot-asking-')));
+const elsewhere = { skip: !process.env.SHINBOT_APP_ELSEWHERE };
+const outside = elsewhere.skip ? null : new App(process.env.SHINBOT_APP_ELSEWHERE, fs.mkdtempSync(path.join(os.tmpdir(), 'shinbot-elsewhere-')));
+
+test('macOS: asks to be moved to Applications before it starts anything, and can quit meanwhile', elsewhere, async () => {
   try {
-    await asking.launch();
-    await until('the window behind the question', () => asking.page.url().endsWith('/starting.html'));
-    await pause(5000);
-    assert.deepEqual(processesIn(asking.folder).filter(({ command }) => /uvicorn|server\.js/.test(command)), []);
-    await asking.close();
-  } finally { asking.process.kill('SIGKILL'); }
+    await outside.launch();
+    await outside.page.getByRole('button', { name: 'Move', exact: true }).waitFor();
+    await pause(3000);
+    assert.deepEqual(processesIn(outside.folder).filter(({ command }) => /uvicorn|server\.js/.test(command)), []);
+    await outside.close();
+  } finally { outside.process.kill('SIGKILL'); }
+});
+
+test('macOS: starts where it is when it is not moved', elsewhere, async () => {
+  try {
+    await outside.launch();
+    await outside.page.getByRole('button', { name: 'Not Now' }).click();
+    await outside.ready();
+    await outside.close();
+  } finally { outside.process.kill('SIGKILL'); }
 });
 
 test('starts the bundled backend and shows the assistant without a password', async context => {
@@ -212,6 +223,11 @@ test('connects to a server by its address and comes back', async context => {
   await until('its own services stop', () => services().length === 4, 30_000);
   const view = await other.page.evaluate(async () => [shinbotDesktop.mode, await shinbotDesktop.connection.get(), (await fetch('/auth/status').then(response => response.json())).authenticated]);
   assert.deepEqual(view, ['remote', { mode: 'remote', url: server, bundled: true }, false]); // That server asks for its password.
+  // Quitting has no services to stop here. The app remembers the server.
+  await other.close();
+  await other.launch();
+  await until('the page of that server again', () => other.page.url().startsWith(server), 30_000);
+  assert.equal(services().length, 4);
   // The network is open here, so the same attempt arrives. It proves that the test can tell.
   const arrived = await webRtcReaches(other.page);
   if (arrived) assert.ok(arrived.tcp > 0 && arrived.udp > 0, JSON.stringify(arrived));

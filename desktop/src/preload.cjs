@@ -52,6 +52,7 @@ if (info?.page) {
   contextBridge.exposeInMainWorld('shinbotPage', {
     get: call('page:get'),
     retry: call('page:retry'),
+    move: call('page:move'),
     restoreBackup: call('page:restoreBackup'),
     connect: call('page:connect'),
     useThisComputer: call('page:useThisComputer'),

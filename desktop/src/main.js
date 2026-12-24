@@ -239,6 +239,7 @@ async function quit({ restart = false } = {}) {
     if (response !== 0 || quitting) return;
   }
   quitting = true;
+  log('Closing.');
   turn++;
   updates.close();
   window.hide();
@@ -247,6 +248,10 @@ async function quit({ restart = false } = {}) {
   tray.destroy();
   await stopBackend();
   await unpacking?.catch(() => {});
+  // Electron drops a quit that is asked for while it still handles the event that led here, and with
+  // nothing to stop this gets here that soon.
+  await pause(0);
+  log('Closed.');
   leaving = true;
   if (install) {
     log(`Installing ShinBot ${updates.state.available}.`);
@@ -310,6 +315,12 @@ registerIpc({
   pages: {
     'page:get': () => page,
     'page:retry': () => { open(); },
+    'page:move': () => {
+      try { app.moveToApplicationsFolder(); } catch (error) {
+        log(`Could not move to Applications: ${error}`);
+        throw new Error('ShinBot could not be moved. Drag it to the Applications folder yourself, or choose Not Now.');
+      }
+    },
     'page:connect': connect,
     'page:useThisComputer': () => { settings.set('server', null); open(); },
     'page:restoreBackup': async () => {
@@ -353,19 +364,10 @@ function start() {
     if (reason !== 'clean-exit' && !quitting) reload();
   });
   setInterval(() => { if (backend && origin) signIn().catch(error => log(String(error))); }, DAY).unref();
-  offerMove().catch(error => log(`Could not move to Applications: ${error}`)).then(() => { if (!quitting) open(); });
-}
-
-// Asks before the services start, because moving starts the app again.
-async function offerMove() {
-  // Sparkle cannot replace an app that macOS runs from a disk image or a quarantined folder.
-  if (platform !== 'darwin' || !app.isPackaged || app.isInApplicationsFolder()) return;
-  show('starting');
-  // The question belongs to the window. On macOS one without a window stops the whole app until it is
-  // answered, and then nothing can quit it.
-  if (!window.isVisible()) await new Promise(resolve => window.once('show', resolve));
-  const { response } = await dialog.showMessageBox(window, { type: 'question', message: 'Move ShinBot to Applications?', detail: 'ShinBot can only update itself from the Applications folder.', buttons: ['Move', 'Not Now'], defaultId: 0, cancelId: 1 });
-  if (response === 0 && !quitting) app.moveToApplicationsFolder();
+  // Sparkle cannot replace an app that macOS runs from a disk image or a quarantined folder. This is asked
+  // before the services start, because moving starts the app again.
+  if (platform === 'darwin' && app.isPackaged && !app.isInApplicationsFolder()) show('move');
+  else open();
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
