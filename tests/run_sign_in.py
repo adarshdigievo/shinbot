@@ -35,7 +35,9 @@ def begin(stack, browser):
     provider = Provider(page)
     page.goto(stack.urls["control"] + "/#/home")
     page.get_by_role("button", name="Choose a model").click()
-    return page, provider, page.get_by_role("dialog", name="Connect your model", exact=True)
+    dialog = page.get_by_role("dialog", name="Connect your model", exact=True)
+    expect(dialog).to_be_visible()
+    return page, provider, dialog
 
 
 def sign_in(page):

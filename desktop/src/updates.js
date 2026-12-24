@@ -114,6 +114,8 @@ export class Updates extends EventEmitter {
     this.settings.set('updates', { checkedAt: Date.now() });
     if (channel !== this.settings.get('updates').channel) return this.#check(); // Changed while asking.
     if (before === 'ready' && (!release || release.version === this.release.version)) return this.#set({});
+    // The owner's answer was about one version. Another one needs its own.
+    if (release?.version !== this.release?.version) this.approved = this.live.waiting = false;
     this.release = release;
     if (!release) return this.#set({ status: 'current', percent: null });
     this.#set({ status: 'available', percent: null });

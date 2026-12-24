@@ -111,13 +111,11 @@ async function startBackend(mine) {
     await closeNetwork(window.webContents, null);
     const { good } = settings.get('backend');
     const updating = good !== null && good.id !== bundled.id;
-    if (packed) {
-      show('starting', { title: updating ? 'Updating ShinBot' : 'Setting up ShinBot', message: 'This takes about a minute and happens only once.' });
-      // Shared with a second attempt, and with quitting: two at once would undo each other's work.
-      unpacking ??= unpackBackend(resources).catch(error => { unpacking = null; throw error; });
-      await unpacking;
-      if (mine !== turn || quitting) return;
-    }
+    if (packed) show('starting', { title: updating ? 'Updating ShinBot' : 'Setting up ShinBot', message: 'This takes about a minute and happens only once.' });
+    // Shared with a second attempt, and with quitting: two at once would undo each other's work.
+    unpacking ??= unpackBackend(resources).catch(error => { unpacking = null; throw error; });
+    await unpacking;
+    if (mine !== turn || quitting) return;
     if (updating) show('starting', { title: 'Updating ShinBot', message: 'Keeping a copy of your data first.' });
     offer = await beforeStart({ settings, backups: backups(), current });
     if (mine !== turn || quitting) return;
@@ -370,7 +368,8 @@ else {
   app.on('second-instance', () => { if (window && !quitting) showWindow(); });
   app.on('activate', () => { if (window && !quitting) showWindow(); });
   app.on('window-all-closed', () => {}); // Quitting goes through quit(), which stops the services first.
-  app.on('before-quit', event => { if (!leaving) { event.preventDefault(); quit(); } });
+  // Before there is a window, as in offerMove(), nothing has started that quit() would have to stop.
+  app.on('before-quit', event => { if (window && !leaving) { event.preventDefault(); quit(); } });
   // Not a top-level await: Electron is ready only after this module has loaded.
   app.whenReady().then(offerMove).then(start).catch(error => {
     // Without a window nobody would know that the app is running.

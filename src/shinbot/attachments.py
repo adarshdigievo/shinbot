@@ -109,11 +109,12 @@ def upload_view(row):
 
 def workspace_name(row):
     """Where the bot finds an uploaded file. Names that a system or shell would misread are simplified."""
-    name = re.sub(r"[^\w.()\- ]+", "_", row["name"]).strip(" .") or "file"
+    # Shortened first: what is left of a long name can be one of the names below.
+    name = re.sub(r"[^\w.()\- ]+", "_", row["name"]).strip(" .")[-120:].strip(" .") or "file"
     # Windows opens a device for these names, whatever follows the first dot.
     if re.match(r"(con|prn|aux|nul|(com|lpt)[0-9¹²³])\s*(\.|$)", name, re.I):
         name = "_" + name
-    return f"uploads/{row['id'][:8]}/{name[-120:].strip(' .')}"
+    return f"uploads/{row['id'][:8]}/{name}"
 
 
 class Uploads:

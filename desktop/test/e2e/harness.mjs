@@ -36,10 +36,15 @@ export function processes() {
     .map(line => line.trim().match(/^(\d+) (.*)$/)).filter(Boolean).map(([, pid, command]) => ({ pid: Number(pid), program: command, command }));
 }
 
+// This computer's address on its own network.
+export function networkAddress() {
+  return Object.values(os.networkInterfaces()).flat().find(({ family, internal }) => family === 'IPv4' && !internal)?.address ?? null;
+}
+
 // Lets a page try WebRTC against listeners on this computer's own network address, and tells what
 // arrived there. No policy of a page stops WebRTC, so this shows what the app itself allows.
 export async function webRtcReaches(page) {
-  const address = Object.values(os.networkInterfaces()).flat().find(({ family, internal }) => family === 'IPv4' && !internal)?.address;
+  const address = networkAddress();
   if (!address) return null;
   const arrived = { tcp: 0, udp: 0 };
   const tcp = net.createServer(socket => { arrived.tcp++; socket.on('error', () => {}).destroy(); });

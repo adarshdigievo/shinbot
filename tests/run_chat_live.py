@@ -1,12 +1,14 @@
 """Use a chat the way a person does: watch a reply arrive, attach files, manage chats, and jump by keyboard."""
 
 import base64
+import re
 
 from journey import launch_browser, open_view
 from local_stack import ROOT, local_stack
 from playwright.sync_api import expect, sync_playwright
 
 OUT = ROOT / "tmp/reference/production/chat-live"
+BUDGET = re.compile(r"/api/uploads\?name=budget\.csv")
 PIXEL = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
 )
@@ -49,8 +51,18 @@ def reply_arrives_live(stack, page):
     print("PASS a reply arrives live and settles without losing the reader's place", flush=True)
 
 
+def until(page, seen):
+    for _ in range(100):
+        if seen:
+            return
+        page.wait_for_timeout(100)
+    raise AssertionError("The upload did not start")
+
+
 def attach_files(stack, page):
     page.locator("#new-task").click()
+    slow = []
+    page.route(BUDGET, lambda route: slow.append(route))
     page.locator("#composer input[type=file]").set_input_files(
         [
             {"name": "receipt.png", "mimeType": "image/png", "buffer": PIXEL},
@@ -67,6 +79,12 @@ def attach_files(stack, page):
     open_view(page, "chat")
     expect(chips).to_have_count(1)
     expect(page.locator("#prompt")).to_have_value("Check these costs")
+    # The upload ends in another message box than the one it started in.
+    expect(chips).to_contain_text("Uploading…")
+    until(page, slow)
+    slow[0].continue_()
+    expect(chips).to_contain_text("19 B")
+    page.unroute(BUDGET)
     page.screenshot(path=str(OUT / "attached.png"))
     page.get_by_role("button", name="Send", exact=True).click()
     expect(page.locator(".message.user .file-chips")).to_contain_text("budget.csv", timeout=15000)

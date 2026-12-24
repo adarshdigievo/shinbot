@@ -207,6 +207,33 @@ def test_a_page_reads_nothing_until_the_owner_allows_that_version(owner, applica
     assert cleared["access"] == {}
 
 
+def test_the_server_checks_the_permission_on_every_read(owner, application):
+    core = application.state.core
+    page = change(owner, operation="save_page", page=PAGE).json()["page"]
+    where = "/api/interface/pages/budget"
+    core.notebook.save("Diary", "A private thought")
+    core.jobs.save({"name": "Paused", "prompt": "Hello", "kind": "cron", "spec": "30 8 * * *", "timezone": "UTC"})
+    core.db.execute("UPDATE schedules SET enabled=0")
+    core.tasks.create("A chat")
+
+    def read(name, digest=page["digest"]):
+        return owner.get(f"{where}/shared/{name}?v={digest}")
+
+    assert read("notes").status_code == 403
+    owner.put(f"{where}/access", json={"digest": page["digest"], "names": ["notes", "jobs", "tasks", "bots"]})
+    assert [(note["title"], note["body"]) for note in read("notes").json()] == [("Diary", "A private thought")]
+    assert set(read("notes").json()[0]) == {"id", "title", "body", "updated"}
+    # A page sees whether a job is paused, and never what the job tells the bot.
+    assert read("jobs").json()[0]["paused"] is True and "prompt" not in read("jobs").json()[0]
+    assert set(read("tasks").json()[0]) == {"id", "title", "status", "updated", "created", "bot_id", "pinned"}
+    assert read("bots").json()[0]["name"] == "ShinBot" and set(read("bots").json()[0]) == {"id", "name", "description", "color"}
+    assert read("notes", "0" * 12).status_code == 403
+    assert read("settings").status_code == 403
+    # Taking it back counts at once, whatever another window still remembers.
+    owner.put(f"{where}/access", json={"digest": page["digest"], "names": ["jobs"]})
+    assert read("notes").status_code == 403 and read("jobs").status_code == 200
+
+
 def test_data_a_bot_overwrites_can_be_put_back(application):
     screens = application.state.core.interface
     screens.save_page(PAGE)

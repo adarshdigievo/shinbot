@@ -27,7 +27,7 @@ from .compat import use_standard_file_types
 from .config import Config
 from .core import Core
 from .db import packed, uid
-from .errors import Conflict, NotFound
+from .errors import Conflict, NotAllowed, NotFound
 from .jobs import schedule_preview, time_zone
 from .notifications import ReadNotifications
 
@@ -206,8 +206,10 @@ def create_app(config: Config | None = None):
     @app.exception_handler(ValueError)
     @app.exception_handler(NotFound)
     @app.exception_handler(Conflict)
+    @app.exception_handler(NotAllowed)
     async def value_error(request, exc):
-        status = 404 if isinstance(exc, NotFound) else 409 if isinstance(exc, Conflict) else 400
+        kinds = {NotFound: 404, Conflict: 409, NotAllowed: 403}
+        status = next((code for kind, code in kinds.items() if isinstance(exc, kind)), 400)
         return JSONResponse({"detail": str(exc)[:1000]}, status_code=status)
 
     @app.exception_handler(TypeError)
@@ -578,6 +580,10 @@ def create_app(config: Config | None = None):
     def interface_page_access(page_id: str, payload: dict):
         return core.interface.share(page_id, payload.get("digest"), payload.get("names"))
 
+    @api.get("/interface/pages/{page_id}/shared/{name}")
+    def interface_page_reads(page_id: str, name: str, v: str = ""):
+        return core.interface.shared(page_id, v, name)
+
     @api.get("/interface/pages/{page_id}")
     def interface_page(page_id: str, v: str = ""):
         page, html = core.interface.page(page_id)
@@ -895,7 +901,11 @@ def create_app(config: Config | None = None):
                         "WHERE archived=0 ORDER BY pinned DESC,updated DESC LIMIT 100"
                     ),
                     "approvals": waiting_approvals(),
-                    "interface": [core.interface.head(), core.db.setting("interface-data")],
+                    "interface": [
+                        core.interface.head(),
+                        core.db.setting("interface-data"),
+                        core.db.setting("interface-access"),
+                    ],
                     "events": core.db.all("SELECT * FROM events ORDER BY id DESC LIMIT 30"),
                     "notifications": core.notifications.snapshot(),
                     "bots": core.db.one(

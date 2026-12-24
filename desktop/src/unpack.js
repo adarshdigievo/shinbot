@@ -30,15 +30,21 @@ function extract(archive, folder) {
  * interruption: the archives stay until the folder is complete.
  */
 export async function unpackBackend(directory) {
-  const packed = packedFolder(directory);
-  if (!existsSync(path.join(packed, IDENTITY))) return;
+  const packed = packedFolder(directory), marker = path.join(packed, IDENTITY);
+  if (!existsSync(marker)) {
+    // The backend is in place. An earlier clean-up may have been cut short.
+    if (existsSync(packed) && existsSync(path.join(directory, IDENTITY))) await remove(packed).catch(() => {});
+    return;
+  }
   const partial = `${directory}.partial`;
   await remove(partial);
   await fs.mkdir(partial);
   const archives = (await fs.readdir(packed)).filter(name => name.endsWith('.tar'));
   await Promise.all(archives.map(name => extract(path.join(packed, name), partial)));
-  await fs.copyFile(path.join(packed, IDENTITY), path.join(partial, IDENTITY));
+  await fs.copyFile(marker, path.join(partial, IDENTITY));
   await remove(directory);
   await fs.rename(partial, directory);
-  await remove(packed); // They take as much space again and are not needed any more.
+  // The marker goes first. With only some archives left, the next start would unpack half a backend.
+  await remove(marker);
+  await remove(packed).catch(() => {}); // Only space: the next start tries again.
 }

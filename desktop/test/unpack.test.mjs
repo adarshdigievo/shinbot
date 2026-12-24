@@ -46,3 +46,25 @@ test('a damaged archive is reported and can be tried again', async () => {
   await unpackBackend(directory);
   assert.ok(fs.existsSync(path.join(directory, 'backend.json')));
 });
+
+test('a clean-up that was cut short never replaces the finished backend', async () => {
+  const { directory, packed } = setUp();
+  await unpackBackend(directory);
+  // The app was stopped while it deleted the archives, in every order that can happen.
+  for (const left of [['python.tar'], ['node.tar', 'python.tar'], []]) {
+    fs.mkdirSync(packed, { recursive: true });
+    for (const name of left) fs.writeFileSync(path.join(packed, name), 'half');
+    await unpackBackend(directory);
+    assert.equal(fs.readFileSync(path.join(directory, 'node/node.exe'), 'utf8'), 'node');
+    assert.ok(!fs.existsSync(packed), 'What was left takes space for nothing');
+  }
+});
+
+test('the marker goes before the archives', async context => {
+  const { directory, packed } = setUp();
+  const removed = [];
+  const { rm } = fs.promises;
+  context.mock.method(fs.promises, 'rm', (target, options) => { removed.push([path.basename(target), fs.existsSync(path.join(packed, 'node.tar'))]); return rm(target, options); });
+  await unpackBackend(directory);
+  assert.deepEqual(removed.slice(-2), [['backend.json', true], ['backend-packed', true]]);
+});

@@ -3,6 +3,7 @@
 import json
 import sqlite3
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from test_actions import action
@@ -161,3 +162,45 @@ def test_help_and_instructions_name_this_computer(desktop, monkeypatch):
     assert "Windows PC" in text and "turned off here" in text
     assert json.dumps(desktop.state.core.updates.snapshot())
     assert desktop.state.core.updates.snapshot()["installation"] == "app"
+
+
+@pytest.mark.parametrize("arrived", [False, True])
+def test_turning_code_off_also_stops_a_command_that_waits_to_be_sent_again(window, desktop, monkeypatch, arrived):
+    sign_in(window)
+    window.put("/api/settings/code", json={"allowed": True})
+    core = desktop.state.core
+    task = core.tasks.create("Run it", options={"approval_mode": "full"})
+    payload = action(core, task, "run_command", {"command": "echo hello"})
+    sent = []
+
+    async def remote(service, path, body=None, **kwargs):
+        if path.startswith("/actions/"):
+            return {"status": "completed", "result": {"output": "hello"}} if arrived else {"status": "missing"}
+        if path == "/execute":
+            sent.append(body["id"])
+            raise httpx.ConnectError("Computer is not reachable")
+        return {}
+
+    async def run():
+        await core.action(payload)
+        if running := core.running_actions.get(payload["id"]):
+            await running
+        return await core.action(payload)
+
+    monkeypatch.setattr(core, "remote", remote)
+    core.db.execute("UPDATE action_retries SET next_attempt=0")
+    window.portal.call(core.action, payload)
+    pending = core.db.one("SELECT status FROM actions")["status"]
+    if pending == "pending":  # Full access still asks about commands on the owner's own computer.
+        core.approvals.decide(payload["id"], True)
+    window.portal.call(run)
+    assert core.db.one("SELECT status FROM actions")["status"] == "retrying" and len(sent) == 1
+    window.put("/api/settings/code", json={"allowed": False})
+    core.db.execute("UPDATE action_retries SET next_attempt=0")
+    result = window.portal.call(run)
+    assert len(sent) == 1
+    if arrived:  # It ran before the owner turned code off, so its result still counts.
+        assert result["status"] == "completed" and result["result"] == {"output": "hello"}
+    else:
+        assert result["status"] == "denied" and "Settings" in result["error"]
+        assert core.db.one("SELECT status,wait_reason FROM tasks") == {"status": "running", "wait_reason": None}

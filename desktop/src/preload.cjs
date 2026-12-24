@@ -19,8 +19,9 @@ if (info) {
   // a window that is hidden in the tray, which a page cannot do.
   contextBridge.executeInMainWorld({
     func: showWindow => {
-      ServiceWorkerContainer.prototype.register = () => Promise.reject(new Error('Not available in the desktop app.'));
-      window.Notification = class extends Notification {
+      // A server on the owner's own network can use HTTP. Its pages have no service workers.
+      if (window.ServiceWorkerContainer) ServiceWorkerContainer.prototype.register = () => Promise.reject(new Error('Not available in the desktop app.'));
+      if (window.Notification) window.Notification = class extends Notification {
         constructor(...options) {
           super(...options);
           this.addEventListener('click', () => showWindow());

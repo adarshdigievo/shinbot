@@ -301,3 +301,29 @@ test('an unpacked folder is not treated as an installation', () => {
   fs.writeFileSync(path.join(root, 'package-type'), 'deb');
   assert.equal(linux({}), 'deb');
 });
+
+test('an answer counts for one version only', async () => {
+  const context = create({ mode: 'ask' });
+  const { updates, calls } = context;
+  await updates.check();
+  await updates.install();
+  await settle();
+  assert.equal(await updates.installsOnQuit(), true);
+  updates.setBusy(true);
+  await updates.install(); // Restart as soon as the bot has finished.
+  assert.equal(updates.state.waiting, true);
+  context.release = { version: '0.1.0-alpha.4' };
+  await updates.check();
+  await settle();
+  assert.deepEqual([updates.state.status, updates.state.available, updates.state.waiting], ['available', '0.1.0-alpha.4', false]);
+  assert.deepEqual(calls.downloads, ['0.1.0-alpha.3']);
+  updates.setBusy(false);
+  await settle();
+  assert.equal(calls.restarts, 0);
+  assert.equal(await updates.installsOnQuit(), false);
+  // The same version still counts, for example after a download that failed.
+  await updates.install();
+  await settle();
+  await updates.check();
+  assert.equal(await updates.installsOnQuit(), true);
+});

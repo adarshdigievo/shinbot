@@ -59,7 +59,7 @@ def moves_only_after_a_click(stack, page, browser):
     print("PASS a page changes screen only after a click, key press or tap in it", flush=True)
 
 
-def reads_only_with_permission(stack, page):
+def reads_only_with_permission(stack, page, browser):
     stack.call("POST", "/api/notes", json={"title": "Diary", "body": "A private thought"})
     task = stack.chat("A chat with a card")
     stack.settled(task, ("completed",))
@@ -86,6 +86,19 @@ def reads_only_with_permission(stack, page):
         ask.get_by_role("button", name="Allow", exact=True).click()
         expect(frame.get_by_role("status")).to_have_text("A private thought")
         expect(ask).to_have_count(0)
+    # Taken back in another window, it counts in this one too.
+    other = stack.page(browser)
+    other.goto(stack.urls["control"] + "/#/chat")
+    other.locator(f'[data-task="{task}"]').click()
+    other.locator('[data-page-menu="helper"]').click()
+    other.get_by_role("menuitem", name="Stop reading my data").click()
+    expect(other.locator("#toast")).to_contain_text("can no longer read your data")
+    other.context.close()
+    page.wait_for_timeout(2500)
+    frame.get_by_role("button", name="Read notes").click()
+    expect(ask).to_be_visible()
+    ask.get_by_role("button", name="Allow", exact=True).click()
+    expect(ask).to_have_count(0)
     page.locator('[data-page-menu="helper"]').click()
     page.get_by_role("menuitem", name="Stop reading my data").click()
     expect(page.locator("#toast")).to_contain_text("can no longer read your data")
@@ -145,7 +158,7 @@ def main():
         try:
             expect(page.locator("#prompt")).to_be_visible(timeout=20000)
             moves_only_after_a_click(stack, page, browser)
-            reads_only_with_permission(stack, page)
+            reads_only_with_permission(stack, page, browser)
             decisions_cannot_be_hidden(stack, page)
             bots_data_changes_can_be_undone(stack, page)
             assert not page.problems, page.problems

@@ -136,5 +136,8 @@ def test_uploaded_names_that_windows_reserves_are_changed():
 
     names = {n: workspace_name({"id": "1" * 32, "name": n}).split("/")[-1] for n in ("aux.png", "CON", "nul .txt", "com1.log")}
     assert names == {"aux.png": "_aux.png", "CON": "_CON", "nul .txt": "_nul .txt", "com1.log": "_com1.log"}
+    # Shortening a long name must not leave one of them behind.
+    long = workspace_name({"id": "1" * 32, "name": "x" * 20 + "CON." + "a" * 116}).split("/")[-1]
+    assert long == "_CON." + "a" * 116
     for name in ("console.txt", "auxiliary.md", "report.con"):
         assert workspace_name({"id": "1" * 32, "name": name}).endswith("/" + name)

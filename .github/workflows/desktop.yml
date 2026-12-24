@@ -88,6 +88,7 @@ jobs:
         if: runner.os == 'macOS'
         run: codesign --verify --deep --strict --verbose=2 dist/mac-arm64/ShinBot.app
       - name: Run the app
+        timeout-minutes: 15
         env:
           SHINBOT_APP: ${{ matrix.app }}
         run: |

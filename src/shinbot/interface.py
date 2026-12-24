@@ -16,7 +16,7 @@ import re
 import time
 
 from .db import packed
-from .errors import Conflict, NotFound
+from .errors import Conflict, NotAllowed, NotFound
 
 VIEWS = ("home", "jobs", "notebook", "bots", "computer", "board", "projects", "calendar", "plugins")
 HOME = ("composer", "attention", "running", "pages", "upcoming", "recent", "bots")
@@ -722,6 +722,36 @@ class Interface:
                 access[page_id] = {"digest": digest, "names": sorted(set(names))}
             sql.execute("INSERT OR REPLACE INTO settings VALUES ('interface-access',?)", (packed(access),))
         return self.snapshot()
+
+    def shared(self, page_id, digest, name):
+        """What a page gets when it asks for the owner's data, checked against the permission of this moment."""
+        grant = self.db.setting("interface-access", {}).get(page_id)
+        if not grant or grant["digest"] != digest or name not in grant["names"]:
+            raise NotAllowed("The owner has not allowed this page to read that.")
+        if name == "tasks":
+            rows = self.db.all(
+                "SELECT id,title,status,updated,created,bot_id,pinned FROM tasks WHERE archived=0 "
+                "ORDER BY pinned DESC,updated DESC LIMIT 200"
+            )
+            return [{**row, "pinned": bool(row["pinned"])} for row in rows]
+        if name == "jobs":
+            rows = self.db.all(
+                "SELECT id,name,spec,timezone,next_run,enabled,bot_id FROM schedules WHERE archived=0 ORDER BY created DESC"
+            )
+            return [{**{k: v for k, v in row.items() if k != "enabled"}, "paused": not row["enabled"]} for row in rows]
+        if name == "notes":
+            return self.db.all("SELECT id,title,body,updated FROM notes ORDER BY updated DESC LIMIT 100")
+        rows = self.db.all("SELECT id,name,profile FROM bots WHERE archived=0 ORDER BY created")
+        profiles = [(row, json.loads(row["profile"])) for row in rows]
+        return [
+            {
+                "id": row["id"],
+                "name": row["name"],
+                "description": profile.get("description") or "",
+                "color": profile.get("color") or "blue",
+            }
+            for row, profile in profiles
+        ]
 
     # The bots' tool and the owner's API share one entry point
 

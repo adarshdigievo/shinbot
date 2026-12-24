@@ -1,5 +1,7 @@
 // Files attached to a message before it is sent: chosen, dropped or pasted.
 const limit = 10, bytes = 10_000_000;
+// An upload can end after the owner opened another screen and came back, which makes a new message box.
+let redraw = () => {};
 
 export function fileSize(size) {
   return size >= 1_000_000 ? `${(size / 1_000_000).toFixed(1)} MB` : size >= 1000 ? `${Math.ceil(size / 1000)} KB` : `${size} B`;
@@ -41,7 +43,7 @@ export function composerFiles({form, key, store, api, escape, icon, toast, chang
         if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Upload failed.');
         Object.assign(file, data, {busy:false});
       } catch (error) {Object.assign(file, {busy:false, error:error.message});}
-      if (form.isConnected) draw();
+      redraw();
     }
   }
   form.querySelector('[data-attach]').onclick = () => input.click();
@@ -54,10 +56,11 @@ export function composerFiles({form, key, store, api, escape, icon, toast, chang
   zone.ondragover = event => {if (dragging(event)) {event.preventDefault();form.classList.add('dropping');}};
   zone.ondragleave = event => {if (!zone.contains(event.relatedTarget)) form.classList.remove('dropping');};
   zone.ondrop = event => {if (!dragging(event)) return;event.preventDefault();form.classList.remove('dropping');add([...event.dataTransfer.files]);};
+  redraw = () => {if (form.isConnected) draw();};
   draw();
   return {
     get busy() {return files().some(file => file.busy);},
     ids:() => files().filter(file => file.id).map(file => file.id),
-    clear(sent = key()) {delete store[sent];if (form.isConnected) draw();},
+    clear(sent = key()) {delete store[sent];redraw();},
   };
 }

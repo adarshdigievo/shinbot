@@ -1,12 +1,6 @@
 // The part of the interface that chats can change: theme, layout, custom CSS and custom pages.
 const viewName = /^(home|jobs|notebook|bots|computer|board|projects|calendar|plugins|settings|chat|page\/[a-z][a-z0-9-]{0,47})$/;
 const empty = {revision:0, theme:{}, layout:{}, css:'', pages:[], presets:[], undo:false, redo:false};
-const shared = {
-  tasks:async api => (await api('/api/tasks')).map(({id, title, status, updated, created, bot_id, pinned}) => ({id, title, status, updated, created, bot_id, pinned:!!pinned})),
-  jobs:async api => (await api('/api/jobs')).map(({id, name, spec, timezone, next_run, paused, bot_id}) => ({id, name, spec, timezone, next_run, paused:!!paused, bot_id})),
-  notes:async api => (await api('/api/notes')).map(({id, title, body, updated}) => ({id, title, body, updated})),
-  bots:async api => (await api('/api/bots')).bots.map(({id, name, profile}) => ({id, name, description:profile?.description || '', color:profile?.color || 'blue'})),
-};
 
 // Navigation in the owner's order. Screens they did not place stay in the Tools group.
 export function arrangeNavigation(screens, layout = {}) {
@@ -25,7 +19,7 @@ export function customInterface({api, escape, icon, toast, action, navigate, com
   const off = new URLSearchParams(location.search).get('extensions') === 'off';
   const themeLink = document.querySelector('#interface-theme'), styleLink = document.querySelector('#interface-css');
   const ports = new Map(), wanted = new Map();
-  let current = empty, dataMark = '', loading = null, latest = null, turn = 0;
+  let current = empty, dataMark = '', accessMark = null, loading = null, latest = null, turn = 0;
   // Not link.disabled: a sheet that is disabled again while it loads never comes back in Chromium.
   const pause = (link, hold) => {const media = hold ? 'not all' : 'all';if (link.media !== media) link.media = media;};
   if (off) {pause(themeLink, true);pause(styleLink, true);}
@@ -70,7 +64,9 @@ export function customInterface({api, escape, icon, toast, action, navigate, com
   // The snapshot stream reports the latest revision. Anything newer than ours came from a chat or another device.
   async function update(mark) {
     if (!mark || off) return;
-    const [revision, data] = mark;
+    const [revision, data, access] = mark, nextAccess = JSON.stringify(access || {});
+    // The owner allowed or stopped a page in another window.
+    if (nextAccess !== accessMark) {accessMark = nextAccess;current = {...current, access:access || {}};}
     const nextData = JSON.stringify(data ?? null);
     if (nextData !== dataMark) {
       if (dataMark && data) for (const [frame, port] of ports) if (frame.isConnected && frame.dataset.page === data[0]) port.postMessage({event:'data', value:null});
@@ -174,7 +170,12 @@ export function customInterface({api, escape, icon, toast, action, navigate, com
   const methods = {
     get:(page, key) => api('/api/interface', 'POST', {operation:'get_data', id:page, key:String(key)}).then(result => result.value),
     set:(page, key, value) => api('/api/interface', 'POST', {operation:'set_data', id:page, key:String(key), value:value ?? null}).then(() => true),
-    data:async (_page, name, frame) => {if (!Object.hasOwn(shared, name)) throw new Error('Read tasks, jobs, notes or bots.');await permission(frame, name);return shared[name](api);},
+    data:async (page, name, frame) => {
+      if (!Object.hasOwn(sharedNames, name)) throw new Error('Read tasks, jobs, notes or bots.');
+      await permission(frame, name);
+      // The server checks again: the owner may have changed their mind in another window a moment ago.
+      return api(`/api/interface/pages/${encodeURIComponent(page)}/shared/${name}?v=${encodeURIComponent(frame.dataset.digest)}`);
+    },
     compose:async (_page, text, frame) => {await used(frame);compose(String(text).slice(0, 20000));return true;},
     open:async (_page, view, frame) => {if (!viewName.test(view)) throw new Error('That screen does not exist.');await used(frame);navigate(view);return true;},
     toast:(page, text) => {toast(`${current.pages.find(item => item.id === page)?.title || 'Page'}: ${String(text).slice(0, 200)}`);return true;},

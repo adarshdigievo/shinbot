@@ -4,10 +4,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
-import { App, pause, processes, processesIn, until, webRtcReaches, within } from './harness.mjs';
+import { App, networkAddress, pause, processes, processesIn, until, webRtcReaches, within } from './harness.mjs';
 
 const executable = path.resolve(process.env.SHINBOT_APP ?? '');
 const app = new App(executable, fs.mkdtempSync(path.join(os.tmpdir(), 'shinbot-app-')));
@@ -27,8 +28,20 @@ const api = (method, route, body) => app.page.evaluate(async ([method, route, bo
 
 // Nothing the test started may outlive it, also when it fails.
 after(() => {
+  if (process.env.CI && fs.existsSync(path.join(app.data, 'logs/app.log'))) console.log(app.log().split('\n').slice(-30).join('\n'));
   for (const { pid } of processesIn(app.folder)) try { process.kill(pid, 'SIGKILL'); } catch { /* Gone. */ }
   if (!installed) fs.rmSync(shortcut, { force: true });
+});
+
+test('macOS: quits while it asks to be moved to Applications', { skip: !process.env.SHINBOT_APP_ELSEWHERE }, async () => {
+  const asking = spawn(process.env.SHINBOT_APP_ELSEWHERE, [`--user-data-dir=${fs.mkdtempSync(path.join(os.tmpdir(), 'shinbot-asking-'))}`], { stdio: 'ignore' });
+  const ended = new Promise(resolve => asking.once('exit', resolve));
+  try {
+    await pause(6000);
+    assert.equal(asking.exitCode, null); // It waits for an answer.
+    asking.kill('SIGTERM');
+    await within(20_000, ended, 'The app did not quit.');
+  } finally { asking.kill('SIGKILL'); }
 });
 
 test('starts the bundled backend and shows the assistant without a password', async context => {
@@ -63,7 +76,8 @@ test('the page gets the documented bridge and nothing else', async () => {
 test('Settings shows the browser of this computer as ready', async context => {
   await app.page.evaluate(() => { location.hash = '#/settings/browser'; });
   const panel = app.page.locator('[data-settings-panel="browser"]');
-  await panel.locator('.pill', { hasText: 'Ready' }).waitFor({ timeout: 60_000 });
+  // Without Chrome or Edge, as on GitHub's ARM computers, the app downloads Chromium first.
+  await panel.locator('.pill.completed', { hasText: 'Ready' }).waitFor({ timeout: 240_000 });
   const text = await panel.innerText();
   assert.match(text, /Browser on this computer/);
   assert.doesNotMatch(text, /Setup needed|python -m/);
@@ -202,6 +216,21 @@ test('connects to a server by its address and comes back', async context => {
   if (arrived) assert.ok(arrived.tcp > 0 && arrived.udp > 0, JSON.stringify(arrived));
   await other.page.evaluate(() => shinbotDesktop.connection.choose());
   await other.page.waitForURL('**/connect.html');
+  // A server on the owner's network, without HTTPS. Browsers leave some features out of its pages.
+  if (networkAddress()) {
+    const plain = http.createServer((request, response) => {
+      const health = request.url === '/health';
+      response.writeHead(200, { 'content-type': health ? 'application/json' : 'text/html' }).end(health ? '{"ok":true,"version":"0.1.0"}' : '<title>Plain</title>');
+    });
+    await new Promise(resolve => plain.listen(0, networkAddress(), resolve));
+    context.after(() => { plain.closeAllConnections(); plain.close(); });
+    const address = `http://${networkAddress()}:${plain.address().port}`;
+    await submit(address);
+    await until('the page of the plain server', () => other.page.url().startsWith(address), 30_000);
+    assert.deepEqual(await other.page.evaluate(() => [isSecureContext, window.shinbotDesktop?.mode, typeof window.shinbotDesktop?.setBusy]), [false, 'remote', 'function']);
+    await other.page.evaluate(() => shinbotDesktop.connection.choose());
+    await other.page.waitForURL('**/connect.html');
+  }
   await other.page.click('text=Use this computer');
   await until('the bundled backend is back', () => /^http:\/\/127/.test(other.page.url()) && !other.page.url().startsWith(server), 120_000);
   assert.equal(other.settings().server, null);

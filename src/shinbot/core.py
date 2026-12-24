@@ -774,6 +774,20 @@ class Core:
                         (key,),
                     )
                     return
+                # Nothing has run yet. The owner may have turned code off since they approved this.
+                if not execution.code_allowed(self.db) and execution.runs_code(
+                    self.db, action["tool"], json.loads(action["args"])
+                ):
+                    with self.db.transaction() as db:
+                        db.execute(
+                            "UPDATE actions SET status='denied',error=? WHERE id=?", (execution.BLOCKED, key)
+                        )
+                        db.execute("DELETE FROM action_retries WHERE action_id=?", (key,))
+                        db.execute(
+                            "UPDATE tasks SET status='running',wait_reason=NULL WHERE id=? AND status='waiting'",
+                            (action["task_id"],),
+                        )
+                    return
             result = (
                 receipt["result"]
                 if receipt and receipt["status"] == "completed"
