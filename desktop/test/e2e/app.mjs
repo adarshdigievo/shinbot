@@ -211,7 +211,9 @@ test('connects to a server by its address and comes back', async context => {
   await other.launch();
   await other.ready();
   assert.equal(services().length, 8);
-  await other.page.evaluate(() => shinbotDesktop.connection.choose());
+  // Without waiting for an answer, because the page that would get it is on its way out.
+  const choose = () => other.page.evaluate(() => { shinbotDesktop.connection.choose(); });
+  await choose();
   const submit = async address => { await other.page.fill('#address', address); await other.page.click('button[type=submit]'); };
   await other.page.waitForURL('**/connect.html');
   await submit('http://example.com');
@@ -231,7 +233,7 @@ test('connects to a server by its address and comes back', async context => {
   // The network is open here, so the same attempt arrives. It proves that the test can tell.
   const arrived = await webRtcReaches(other.page);
   if (arrived) assert.ok(arrived.tcp > 0 && arrived.udp > 0, JSON.stringify(arrived));
-  await other.page.evaluate(() => shinbotDesktop.connection.choose());
+  await choose();
   await other.page.waitForURL('**/connect.html');
   // A server on the owner's network, without HTTPS. Browsers leave some features out of its pages.
   if (networkAddress()) {
@@ -245,7 +247,7 @@ test('connects to a server by its address and comes back', async context => {
     await submit(address);
     await until('the page of the plain server', () => other.page.url().startsWith(address), 30_000);
     assert.deepEqual(await other.page.evaluate(() => [isSecureContext, window.shinbotDesktop?.mode, typeof window.shinbotDesktop?.setBusy]), [false, 'remote', 'function']);
-    await other.page.evaluate(() => shinbotDesktop.connection.choose());
+    await choose();
     await other.page.waitForURL('**/connect.html');
   }
   await other.page.click('text=Use this computer');
