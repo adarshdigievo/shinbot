@@ -33,15 +33,15 @@ after(() => {
   if (!installed) fs.rmSync(shortcut, { force: true });
 });
 
-test('macOS: quits while it asks to be moved to Applications', { skip: !process.env.SHINBOT_APP_ELSEWHERE }, async () => {
-  const asking = spawn(process.env.SHINBOT_APP_ELSEWHERE, [`--user-data-dir=${fs.mkdtempSync(path.join(os.tmpdir(), 'shinbot-asking-'))}`], { stdio: 'ignore' });
-  const ended = new Promise(resolve => asking.once('exit', resolve));
+test('macOS: asks to be moved to Applications before it starts anything, and can quit meanwhile', { skip: !process.env.SHINBOT_APP_ELSEWHERE }, async () => {
+  const asking = new App(process.env.SHINBOT_APP_ELSEWHERE, fs.mkdtempSync(path.join(os.tmpdir(), 'shinbot-asking-')));
   try {
-    await pause(6000);
-    assert.equal(asking.exitCode, null); // It waits for an answer.
-    asking.kill('SIGTERM');
-    await within(20_000, ended, 'The app did not quit.');
-  } finally { asking.kill('SIGKILL'); }
+    await asking.launch();
+    await until('the window behind the question', () => asking.page.url().endsWith('/starting.html'));
+    await pause(5000);
+    assert.deepEqual(processesIn(asking.folder).filter(({ command }) => /uvicorn|server\.js/.test(command)), []);
+    await asking.close();
+  } finally { asking.process.kill('SIGKILL'); }
 });
 
 test('starts the bundled backend and shows the assistant without a password', async context => {
@@ -69,7 +69,8 @@ test('the page gets the documented bridge and nothing else', async () => {
   assert.equal(bridge.frozen, true);
   assert.deepEqual([bridge.mode, bridge.platform], ['local', process.platform]);
   assert.deepEqual(bridge.node, ['undefined', 'undefined', 'undefined']);
-  assert.equal(bridge.state.status, 'unsupported'); // An unpacked folder is not an installation.
+  // An unpacked folder is not an installation. On macOS there is no difference, and an app without an update key links to new versions.
+  assert.equal(bridge.state.status, process.platform === 'darwin' ? 'idle' : 'unsupported');
   assert.equal(bridge.at.url, new URL(app.page.url()).origin);
 });
 

@@ -353,14 +353,19 @@ function start() {
     if (reason !== 'clean-exit' && !quitting) reload();
   });
   setInterval(() => { if (backend && origin) signIn().catch(error => log(String(error))); }, DAY).unref();
-  open();
+  offerMove().catch(error => log(`Could not move to Applications: ${error}`)).then(() => { if (!quitting) open(); });
 }
 
+// Asks before the services start, because moving starts the app again.
 async function offerMove() {
   // Sparkle cannot replace an app that macOS runs from a disk image or a quarantined folder.
   if (platform !== 'darwin' || !app.isPackaged || app.isInApplicationsFolder()) return;
-  const { response } = await dialog.showMessageBox({ type: 'question', message: 'Move ShinBot to Applications?', detail: 'ShinBot can only update itself from the Applications folder.', buttons: ['Move', 'Not Now'], defaultId: 0, cancelId: 1 });
-  if (response === 0) app.moveToApplicationsFolder();
+  show('starting');
+  // The question belongs to the window. On macOS one without a window stops the whole app until it is
+  // answered, and then nothing can quit it.
+  if (!window.isVisible()) await new Promise(resolve => window.once('show', resolve));
+  const { response } = await dialog.showMessageBox(window, { type: 'question', message: 'Move ShinBot to Applications?', detail: 'ShinBot can only update itself from the Applications folder.', buttons: ['Move', 'Not Now'], defaultId: 0, cancelId: 1 });
+  if (response === 0 && !quitting) app.moveToApplicationsFolder();
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -368,10 +373,10 @@ else {
   app.on('second-instance', () => { if (window && !quitting) showWindow(); });
   app.on('activate', () => { if (window && !quitting) showWindow(); });
   app.on('window-all-closed', () => {}); // Quitting goes through quit(), which stops the services first.
-  // Before there is a window, as in offerMove(), nothing has started that quit() would have to stop.
+  // Before there is a window, nothing has started that quit() would have to stop.
   app.on('before-quit', event => { if (window && !leaving) { event.preventDefault(); quit(); } });
   // Not a top-level await: Electron is ready only after this module has loaded.
-  app.whenReady().then(offerMove).then(start).catch(error => {
+  app.whenReady().then(start).catch(error => {
     // Without a window nobody would know that the app is running.
     dialog.showErrorBox('ShinBot could not start', String(error?.message ?? error));
     app.exit(1);
